@@ -12,12 +12,15 @@ def make_report(deps: Any):
         rca = dict(state.get("rca") or {})
         reason = state.get("inconclusive_reason")
         budget = state.get("budget") or {}
+        # Tools are what the run did, not what the model said it did.
+        rca["tools_used"] = deps.audit.tools_for(deps.run_id)
         rca.setdefault("cost", {})
         rca["cost"].update(
             {
                 "steps": state.get("steps", 0),
                 "tool_calls": budget.get("tool_calls", 0),
                 "tokens": budget.get("tokens", 0),
+                "tokens_estimated": True,
             }
         )
         if reason:

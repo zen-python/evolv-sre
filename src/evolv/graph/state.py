@@ -22,6 +22,26 @@ def add_count(left: int, right: int) -> int:
     return (left or 0) + (right or 0)
 
 
+def merge_budget(left: dict | None, right: dict | None) -> dict:
+    """Budgets are updated by many nodes; merges must add, never overwrite.
+
+    Several nodes each commit a budget delta against the snapshot they started from
+    (a tool call, a plan step, a model round trip). With last-write-wins most of
+    those are silently dropped, so the counters under-report exactly when a run is
+    busy. Metered fields add; limits and the start time are carried forward.
+    """
+    out = dict(left or {})
+    for key, value in (right or {}).items():
+        if key in METERED:
+            out[key] = (out.get(key) or 0) + (value or 0)
+        else:
+            out[key] = value
+    return out
+
+
+METERED = ("steps", "tool_calls", "tokens")
+
+
 class Evidence(TypedDict):
     id: str
     source: str
@@ -122,7 +142,7 @@ class AgentState(TypedDict, total=False):
     promotion_gates: dict | None
     review_decision: dict | None
     rca: dict | None
-    budget: Budget
+    budget: Annotated[Budget, merge_budget]
     repair_attempts: int
     validation_errors: list[str]
     triage: dict | None
@@ -132,4 +152,6 @@ class AgentState(TypedDict, total=False):
     tool_output_chars: int
     seen_calls: list[str]
     inconclusive_reason: str | None
+    open_questions: list[str]
+    unanswerable: str
     notes: list[str]

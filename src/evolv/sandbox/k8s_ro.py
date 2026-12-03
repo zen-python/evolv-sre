@@ -18,16 +18,20 @@ class BrokerError(RuntimeError):
 
 
 class _UnixHTTPConnection:
-    def __init__(self, path: str, timeout: float = 10.0) -> None:
+    def __init__(self, path: str, timeout: float = 10.0, tool: str = "sandbox") -> None:
         self.path = path
         self.timeout = timeout
+        self.tool = tool
 
     def request(self, target: str) -> tuple[int, bytes]:
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.settimeout(self.timeout)
         try:
             sock.connect(self.path)
-            req = f"GET {target} HTTP/1.1\r\nhost: broker\r\nconnection: close\r\n\r\n"
+            req = (
+                f"GET {target} HTTP/1.1\r\nhost: broker\r\nconnection: close\r\n"
+                f"x-tool: {self.tool}\r\n\r\n"
+            )
             sock.sendall(req.encode())
             chunks = []
             while True:
@@ -44,10 +48,13 @@ class _UnixHTTPConnection:
 
 
 class _TcpHTTPConnection:
-    def __init__(self, base: str, capability: str, timeout: float = 10.0) -> None:
+    def __init__(
+        self, base: str, capability: str, timeout: float = 10.0, tool: str = "sandbox"
+    ) -> None:
         self.base = base.rstrip("/")
         self.capability = capability
         self.timeout = timeout
+        self.tool = tool
 
     def request(self, target: str) -> tuple[int, bytes]:
         import http.client
@@ -56,7 +63,9 @@ class _TcpHTTPConnection:
         u = urlparse(self.base)
         conn = http.client.HTTPConnection(u.hostname, u.port, timeout=self.timeout)
         try:
-            conn.request("GET", target, headers={"x-capability": self.capability})
+            conn.request(
+                "GET", target, headers={"x-capability": self.capability, "x-tool": self.tool}
+            )
             resp = conn.getresponse()
             return resp.status, resp.read()
         finally:
@@ -67,9 +76,10 @@ def _conn() -> Any:
     addr = os.environ.get("K8S_BROKER")
     if not addr:
         raise BrokerError("K8S_BROKER is not set; the sandbox has no broker")
+    tool = os.environ.get("K8S_TOOL", "sandbox")
     if addr.startswith("unix://"):
-        return _UnixHTTPConnection(addr[len("unix://") :])
-    return _TcpHTTPConnection(addr, os.environ.get("K8S_BROKER_TOKEN", ""))
+        return _UnixHTTPConnection(addr[len("unix://") :], tool=tool)
+    return _TcpHTTPConnection(addr, os.environ.get("K8S_BROKER_TOKEN", ""), tool=tool)
 
 
 def get(path: str, **params: Any) -> dict:

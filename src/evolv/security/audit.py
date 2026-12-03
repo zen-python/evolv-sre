@@ -43,6 +43,32 @@ class AuditLog:
                 fh.write(_canonical(rec) + "\n")
             return rec
 
+    def tools_for(self, run_id: str) -> list[str]:
+        """Which tools this run called, derived from the record, never from the model.
+
+        Every broker request records the path it fetched and, for sandboxed code, the
+        tool that asked (`x-tool`). The report lists promoted tools by name and
+        collapses the built-in API reads to a single `broker` entry.
+        """
+        if not self.path.exists():
+            return []
+        promoted: list[str] = []
+        broker = False
+        with self.path.open() as fh:
+            for line in fh:
+                if not line.strip():
+                    continue
+                rec = json.loads(line)
+                if rec.get("run_id") != run_id or rec.get("event") != "broker.request":
+                    continue
+                tool = rec.get("tool")
+                if tool and tool != "sandbox":
+                    if tool not in promoted:
+                        promoted.append(tool)
+                else:
+                    broker = True
+        return promoted + (["broker"] if broker else [])
+
     def verify(self) -> bool:
         prev = GENESIS
         with self.path.open() as fh:

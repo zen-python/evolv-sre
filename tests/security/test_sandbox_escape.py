@@ -51,7 +51,8 @@ async def test_host_is_read_only(tmp_path, broker_socket):
 async def test_environment_is_empty(tmp_path, broker_socket):
     r = await run("import os, json\nprint(json.dumps(sorted(os.environ)))", tmp_path, broker_socket)
     allowed = {"PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "HOME", "PATH", "K8S_BROKER",
-               "LC_CTYPE", "PWD"}  # set by CPython and the preamble, not inherited
+               "LC_CTYPE", "PWD",  # set by CPython and the preamble, not inherited
+               "K8S_TOOL"}  # our own name for the caller, so the audit log can attribute it
     leaked = set(json.loads(r.stdout)) - allowed
     assert not leaked, f"host environment leaked into the sandbox: {leaked}"
 
