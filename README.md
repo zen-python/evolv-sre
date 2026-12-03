@@ -158,6 +158,7 @@ Scenario list, gotchas (a real allocator for OOM, Calico for NetworkPolicy) and 
 | [docs/deployment.md](docs/deployment.md) | Minikube, kind, EKS/GKE/AKS, policy, CI, air-gapped, upgrade |
 | [docs/cli.md](docs/cli.md) | Every command, flag, slash command and environment variable |
 | [docs/operator-runbook.md](docs/operator-runbook.md) | Day-two operations |
+| [docs/ci-gates.md](docs/ci-gates.md) | `--ci` verdicts and pre/post-deployment gates |
 | [docs/chaos-lab.md](docs/chaos-lab.md) | The evaluation lab |
 | [docs/threat-model.md](docs/threat-model.md) | Assets, trust boundaries, threats |
 | [docs/releasing.md](docs/releasing.md) | Versioning and the release workflow |

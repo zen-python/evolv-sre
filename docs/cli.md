@@ -40,6 +40,9 @@ esre diagnose [OPTIONS]
 | `--symptom` | `-s` | What the operator observed |
 | `--out` | `-o` | Write a Markdown postmortem to this path |
 | `--non-interactive` / `--interactive` | | Default `non-interactive`; a promotion is queued rather than prompted |
+| `--ci` | | Gate mode: exit `0` healthy, `1` fault, `2` inconclusive; never queues a promotion |
+| `--allow-inconclusive` | | With `--ci`, treat inconclusive as a pass |
+| `--summary` | | With `--ci`, write the JSON verdict to this path |
 
 ```bash
 esre diagnose -c minikube -n payments -s "checkout 5xx"

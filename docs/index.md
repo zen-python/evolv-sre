@@ -13,6 +13,7 @@ scripts into reusable tools.
 | Run it for the first time | [Getting started](getting-started.md) |
 | Understand how it works | [Architecture](architecture.md) |
 | Put it in front of a real cluster | [Deployment](deployment.md) |
+| Gate a deployment on a verdict | [CI gates](ci-gates.md) |
 | Look up a command or flag | [CLI reference](cli.md) |
 | Operate it day to day | [Operator runbook](operator-runbook.md) |
 | Know what it defends against | [Threat model](threat-model.md) |

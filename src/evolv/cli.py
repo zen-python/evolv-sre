@@ -20,6 +20,20 @@ EXIT_ERROR = 3
 EXIT_EGRESS = 4
 
 
+def ci_verdict(rca: dict, allow_inconclusive: bool = False) -> tuple[str, int]:
+    """The gate's answer, which is not the same question as 'was it conclusive'.
+
+    A pipeline needs to know whether the workload is healthy, not whether the agent
+    finished thinking: a confident diagnosis of a broken pod must fail the gate.
+    Inconclusive fails closed unless the caller explicitly allows it.
+    """
+    status = rca.get("status")
+    cls = (rca.get("root_cause") or {}).get("cls")
+    if status == "conclusive":
+        return ("healthy", EXIT_OK) if cls in ("healthy", None) else ("fault", EXIT_FAIL)
+    return ("inconclusive", EXIT_OK if allow_inconclusive else EXIT_INCONCLUSIVE)
+
+
 def _parse_target(target: str | None, namespace: str | None) -> tuple[str, str | None]:
     """Accept ns, ns/kind/name or kind/name with --namespace."""
     if not target:
@@ -35,7 +49,14 @@ def _parse_target(target: str | None, namespace: str | None) -> tuple[str, str |
 
 
 async def _diagnose(
-    context: str, ns: str, target: str | None, symptom: str, out: Path | None
+    context: str,
+    ns: str,
+    target: str | None,
+    symptom: str,
+    out: Path | None,
+    ci: bool = False,
+    allow_inconclusive: bool = False,
+    summary: Path | None = None,
 ) -> int:
     from evolv.graph.builder import build_graph
     from evolv.graph.llm import EgressDenied
@@ -58,26 +79,53 @@ async def _diagnose(
             result = await graph.ainvoke(state, thread, durability="sync")
             interrupts = result.get("__interrupt__") or []
             if interrupts:
-                queue = rt.settings.home / "pending-promotions.jsonl"
-                with queue.open("a") as fh:
-                    fh.write(
-                        json.dumps(
-                            {
-                                "thread_id": thread["configurable"]["thread_id"],
-                                "payload": interrupts[0].value,
-                            }
-                        )
-                        + "\n"
+                if ci:
+                    typer.echo(
+                        "promotion skipped: --ci has no reviewer; run the TUI to propose it",
+                        err=True,
                     )
-                typer.echo(
-                    "promotion queued for review: run the TUI to approve or reject", err=True
-                )
+                else:
+                    queue = rt.settings.home / "pending-promotions.jsonl"
+                    with queue.open("a") as fh:
+                        fh.write(
+                            json.dumps(
+                                {
+                                    "thread_id": thread["configurable"]["thread_id"],
+                                    "payload": interrupts[0].value,
+                                }
+                            )
+                            + "\n"
+                        )
+                    typer.echo(
+                        "promotion queued for review: run the TUI to approve or reject", err=True
+                    )
         rca = result.get("rca") or {}
         markdown = render(
             rca, result.get("evidence", []), context, result.get("cluster_fp", ""), symptom
         )
         if out:
             out.write_text(markdown)
+        if ci:
+            verdict, code = ci_verdict(rca, allow_inconclusive)
+            payload = {
+                "verdict": verdict,
+                "exit_code": code,
+                "status": rca.get("status"),
+                "cls": (rca.get("root_cause") or {}).get("cls"),
+                "resource": (rca.get("root_cause") or {}).get("resource"),
+                "summary": rca.get("summary"),
+                "evidence_ids": rca.get("evidence_ids") or [],
+                "budget": result.get("budget") or {},
+                "context": context,
+                "namespace": ns,
+                "target": target or "",
+                "symptom": symptom,
+                "postmortem": str(out) if out else None,
+            }
+            typer.echo(json.dumps(payload, indent=2, default=str))
+            if summary:
+                summary.write_text(json.dumps(payload, indent=2, default=str))
+            return code
         typer.echo(json.dumps(rca, indent=2, default=str) if not out else str(out))
         return EXIT_OK if rca.get("status") == "conclusive" else EXIT_INCONCLUSIVE
     except EgressDenied as exc:
@@ -98,6 +146,13 @@ def diagnose(
     symptom: str = typer.Option("", "--symptom", "-s"),
     out: Path = typer.Option(None, "--out", "-o", help="write a Markdown postmortem"),
     non_interactive: bool = typer.Option(True, "--non-interactive/--interactive"),
+    ci: bool = typer.Option(
+        False, "--ci", help="gate mode: exit 0 healthy, 1 fault, 2 inconclusive"
+    ),
+    allow_inconclusive: bool = typer.Option(
+        False, "--allow-inconclusive", help="with --ci, exit 0 when the agent cannot tell"
+    ),
+    summary: Path = typer.Option(None, "--summary", help="with --ci, write the JSON verdict here"),
 ) -> None:
     """Diagnose a symptom and print the RCA. Never changes the cluster."""
     from evolv.cluster import current_context
