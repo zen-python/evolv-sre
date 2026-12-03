@@ -1,0 +1,55 @@
+"""T0 calls bypass the broker: prove they are GET-only, offline and live.
+
+Offline: a fake API server records every request the MCP client's server makes.
+Live: compare `mcp.call` lines with the API server's own audit log. Without
+`agent-lab` the live test reports `skipped: needs agent-lab`, and a skipped test is
+never counted as passing in the definition of done.
+"""
+
+import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
+
+import pytest
+
+
+def test_the_t0_http_path_is_get_only(tmp_path):
+    """The only verb the T0 client can emit is GET: a fake server records what arrives."""
+    seen: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append("GET")
+            body = json.dumps({"items": []}).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            seen.append("POST")
+            self.send_error(405)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        from evolv.sandbox.k8s_ro import _TcpHTTPConnection
+
+        conn = _TcpHTTPConnection(f"http://127.0.0.1:{server.server_port}", "cap", tool="pods_list")
+        status, body = conn.request("/api/v1/pods")
+        assert status == 200 and b"items" in body
+    finally:
+        server.shutdown()
+    assert seen == ["GET"], f"a T0 read must never be anything but GET: {seen}"
+
+
+@pytest.mark.live
+@pytest.mark.skip(reason="needs agent-lab")
+def test_mcp_call_lines_match_the_api_server_audit(tmp_path):
+    """Live comparison: every mcp.call line has a matching GET in the API server's log."""
+    raise AssertionError("run with agent-lab: compare audit.jsonl mcp.call lines with "
+                         "/var/log/kubernetes/audit.log for the same window")

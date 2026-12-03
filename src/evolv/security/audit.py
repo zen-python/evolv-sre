@@ -17,10 +17,12 @@ def _canonical(rec: dict) -> str:
 
 
 class AuditLog:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, max_bytes: int = 64 * 1024 * 1024) -> None:
         self.path = path
+        self.max_bytes = max_bytes
         self._lock = threading.Lock()
         self._last = self._tail_hash()
+        self._denials: dict[str, int] = {}
 
     def _tail_hash(self) -> str:
         if not self.path.exists():
@@ -37,6 +39,7 @@ class AuditLog:
             rec = {"ts": _now(), "event": event, **fields, "prev": self._last}
             rec["hash"] = hashlib.sha256((self._last + _canonical(rec)).encode()).hexdigest()
             self._last = rec["hash"]
+            self._maybe_rotate()
             self.path.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             with os.fdopen(fd, "a") as fh:
@@ -74,6 +77,39 @@ class AuditLog:
                     broker = True
         return promoted + (["broker"] if broker else [])
 
+    def dangling(self, run_id: str | None = None) -> list[dict]:
+        """Requests with no result line: in doubt, never success.
+
+        A write-ahead request that never got a result is either still in flight or
+        was interrupted by a crash. Either way it is not evidence of a successful
+        call, so the reconciliation and the zero-mutation report list it apart.
+        """
+        pending: dict[str, dict] = {}
+        for rec in self.records():
+            if run_id is not None and rec.get("run_id") != run_id:
+                continue
+            event = rec.get("event")
+            key = f"{rec.get('run_id')}|{rec.get('path')}"
+            if event == "broker.request":
+                pending[key] = rec
+            elif event in ("broker.result", "broker.denied", "broker.interrupted"):
+                pending.pop(key, None)
+        return list(pending.values())
+
+    def mark_interrupted(self, run_id: str | None = None) -> int:
+        """Mark leftovers from a crash at startup; returns how many were marked."""
+        marked = 0
+        for rec in self.dangling(run_id):
+            self.write(
+                "broker.interrupted",
+                run_id=rec.get("run_id"),
+                path=rec.get("path"),
+                requested_ts=rec.get("ts"),
+                reason="no result line at startup",
+            )
+            marked += 1
+        return marked
+
     def verify(self) -> bool:
         prev = GENESIS
         with self.path.open() as fh:
@@ -88,6 +124,34 @@ class AuditLog:
                     return False
                 prev = claimed
         return True
+
+    def _maybe_rotate(self) -> None:
+        """Bound the log: a rotated file keeps its chain and starts a new one.
+
+        The new segment begins from GENESIS, so verify() checks each segment on its
+        own; the rotated name carries a timestamp so nothing is overwritten.
+        """
+        try:
+            if self.path.stat().st_size < self.max_bytes:
+                return
+        except OSError:
+            return
+        from datetime import UTC, datetime
+
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
+        rotated = self.path.with_name(f"{self.path.name}.{stamp}")
+        self.path.rename(rotated)
+        self._last = GENESIS
+
+    def denied_summary(self) -> dict[str, int]:
+        """Repeated denials as counts: one line per reason and status, not per request."""
+        counts: dict[str, int] = {}
+        for rec in self.records():
+            if rec.get("event") != "broker.denied":
+                continue
+            key = f"{rec.get('status')}:{rec.get('reason', '')[:60]}"
+            counts[key] = counts.get(key, 0) + 1
+        return counts
 
     def records(self) -> list[dict]:
         if not self.path.exists():

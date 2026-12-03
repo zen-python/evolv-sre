@@ -57,6 +57,7 @@ async def _diagnose(
     ci: bool = False,
     allow_inconclusive: bool = False,
     summary: Path | None = None,
+    record: Path | None = None,
 ) -> int:
     from evolv.graph.builder import build_graph
     from evolv.graph.llm import EgressDenied
@@ -76,7 +77,16 @@ async def _diagnose(
                 "target": target or "",
                 "symptom": symptom,
             }
+            if record is not None:
+                from evolv.eval.replay import RecordedModel
+
+                rt._llm = RecordedModel(inner=rt._llm)
             result = await graph.ainvoke(state, thread, durability="sync")
+            if record is not None:
+                from evolv.eval.record import fixture, save
+
+                save(record, fixture(rt._llm.exchanges, scenario=symptom or ns,
+                                     canaries=[]))
             interrupts = result.get("__interrupt__") or []
             if interrupts:
                 if ci:
@@ -153,6 +163,9 @@ def diagnose(
         False, "--allow-inconclusive", help="with --ci, exit 0 when the agent cannot tell"
     ),
     summary: Path = typer.Option(None, "--summary", help="with --ci, write the JSON verdict here"),
+    record: Path = typer.Option(
+        None, "--record", help="save a redacted replay fixture of this run here"
+    ),
 ) -> None:
     """Diagnose a symptom and print the RCA. Never changes the cluster."""
     from evolv.cluster import current_context

@@ -53,6 +53,8 @@ class Runtime:
         s.ensure_dirs()
         self.policy = load_policy(s.policy_file)
         self.audit = AuditLog(s.audit_log)
+        # Anything left from a crash is in doubt, not success.
+        self.audit.mark_interrupted()
         self.registry = ToolRegistry(s.tools_dir)
         self.runbooks = SqliteRunbookStore(s.runbooks_db)
         self.model = s.model

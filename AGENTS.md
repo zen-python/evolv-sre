@@ -111,3 +111,17 @@ So the loop is: `git switch -c fix/<topic>`, commit, `git push -u origin fix/<to
 `gh pr create`, wait for `test`, `gh pr merge --squash --delete-branch`, then
 `git switch main && git pull --ff-only`. A tag is still cut from `main` after the merge (see
 [docs/releasing.md](docs/releasing.md)).
+
+## The audit log
+
+The audit log is the evidence for every claim the agent makes, so its guarantees are tested:
+
+- `broker.request` is written **before** the request is forwarded; `broker.result` after. A request
+  with no result is *dangling*: in doubt, never a success, and marked `broker.interrupted` at the
+  next startup. `AuditLog.dangling()` and `mark_interrupted()` own that.
+- Denials (`broker.denied`) are recorded with the method that arrived, so zero mutation is shown by
+  blocked attempts too. `denied_summary()` aggregates repeats into counts.
+- If the audit write fails, the broker refuses the request: no unrecorded call reaches a cluster.
+- The log rotates at `max_bytes`, keeping each segment's hash chain verifiable on its own.
+- `mcp.call` records tool, args hash, redacted args (values replaced by digests) and result hash,
+  because T0 calls bypass the broker entirely.

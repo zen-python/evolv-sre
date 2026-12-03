@@ -89,7 +89,9 @@ class Meter:
             **self.limits,
         }
 
-    def status_line(self, elapsed_s: float, token_ttl_s: float | None = None) -> str:
+    def status_line(
+        self, elapsed_s: float, token_ttl_s: float | None = None, audit_writable: bool = True
+    ) -> str:
         """One row, as the TUI header shows it (spec v3.1 section 3)."""
         est = "~" if self.tokens_estimated else ""
         parts = [
@@ -98,6 +100,8 @@ class Meter:
             f"tokens {est}{_human(self.tokens)}/{_human(self.limits.get('tokens_limit', 0))}",
             f"time {int(elapsed_s)}s",
         ]
+        if not audit_writable:
+            parts.append("AUDIT UNWRITABLE: requests are being refused")
         if token_ttl_s is not None:
             parts.append(f"token ttl {int(token_ttl_s // 60)}m")
         return " \u00b7 ".join(parts)
