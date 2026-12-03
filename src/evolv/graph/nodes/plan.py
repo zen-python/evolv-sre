@@ -23,6 +23,9 @@ Runbook hints from earlier incidents on this cluster (hints, not facts; status a
 confidence are shown):
 {runbooks}
 
+Open questions the last RCA left unanswered (answer them with tools if you can):
+{open_questions}
+
 Available tools:
 T0 baseline: {t0}
 T1 promoted: {t1}
@@ -30,8 +33,11 @@ T1 promoted: {t1}
 Return only a JSON object:
 {{"hypotheses": [{{"statement": "...", "falsifying_check": "..."}}],
   "next_calls": [{{"tier": "T0"|"T1", "tool": "name", "args": {{}}}}],
-  "capability_gap": "what T0 and T1 cannot see, or empty"}}
-Give at most 4 hypotheses, most likely first, and at most 5 next_calls.
+  "capability_gap": "what T0 and T1 cannot see, or empty",
+  "unanswerable": "if an open question genuinely cannot be answered with the tools
+   above, say which and why; otherwise empty"}}
+Give at most 4 hypotheses, most likely first, and at most 5 next_calls. An open question
+you can answer with a tool must appear in next_calls.
 """
 
 
@@ -60,6 +66,7 @@ def make_plan(deps: Any):
             tier=state.get("tier", "nonprod"),
             triage=summarize_for_prompt(snap),
             runbooks=json.dumps(hints, default=str)[:2000],
+            open_questions=json.dumps(state.get("open_questions") or [])[:1500],
             t0=t0,
             t1=t1,
         )

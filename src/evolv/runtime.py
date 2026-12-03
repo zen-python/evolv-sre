@@ -153,6 +153,7 @@ class Runtime:
                 script=script.read_text(),
                 broker_addr=self.broker_addr,
                 wall_clock_s=self.settings.sandbox_wall_clock_s,
+                tool=name,
             )
             result = await run_script(spec, Path(td))
         return {"exit_code": result.exit_code, "stdout": result.stdout, "stderr": result.stderr}

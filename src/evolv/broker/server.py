@@ -107,7 +107,7 @@ class Broker:
             except allowlist.Denied as exc:
                 return self._deny(403, str(exc), path, tool)
         try:
-            status, ctype, payload = await self._forward(path)
+            status, ctype, payload = await self._forward(path, tool)
         except TokenUnavailable as exc:
             return self._deny(503, f"token unavailable: {exc}", path, tool)
         return status, {"content-type": ctype}, payload
@@ -115,7 +115,7 @@ class Broker:
     def register_tool(self, name: str, api_calls: list[str]) -> None:
         self._tool_scopes[name] = api_calls
 
-    async def _forward(self, path: str) -> tuple[int, str, bytes]:
+    async def _forward(self, path: str, tool: str | None = None) -> tuple[int, str, bytes]:
         assert self.tokens is not None
         token = await self.tokens.get()
         client = await self._client()
@@ -153,6 +153,7 @@ class Broker:
             path=path,
             status=resp.status_code,
             bytes=len(payload),
+            tool=tool or "",
         )
         return resp.status_code, ctype, payload
 

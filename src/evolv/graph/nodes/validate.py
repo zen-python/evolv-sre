@@ -41,12 +41,24 @@ def make_validate(deps: Any):
         )
         rca = await deps.llm_json(prompt, state, key="rca")
         errors = validate_rca(rca, state.get("evidence", []))
+        open_questions = [q for q in (rca.get("follow_ups") or []) if q.strip()]
+        status = rca.get("status")
+        if not errors and status == "conclusive" and open_questions:
+            # A question an available tool could answer is work left undone, not a
+            # conclusion: loop back to plan with the questions rather than print
+            # them as hedges under a confident verdict.
+            errors.append(
+                "conclusive RCA leaves open questions; answer them with tools "
+                f"({len(open_questions)}): {open_questions[:3]}"
+            )
+            rca["status"] = "inconclusive"
         budget = dict(state["budget"])
-        budget["steps"] = state.get("steps", 0)
+        budget["steps"] = state.get("steps", 0)  # a check, not a delta: the reducer adds steps
         exhausted = budget_exhausted(budget)
         return {
             "rca": rca,
             "validation_errors": errors,
+            "open_questions": open_questions if errors else [],
             "inconclusive_reason": exhausted,
             "budget": budget,
             "steps": state.get("steps", 0) + 1,

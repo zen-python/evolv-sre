@@ -61,6 +61,8 @@ class SandboxSpec:
     script: str
     broker_addr: str
     broker_token: str = ""
+    # Which tool is calling, for the audit log: a promoted tool's name, or "sandbox".
+    tool: str = "sandbox"
     wall_clock_s: int = field(default_factory=lambda: settings().sandbox_wall_clock_s)
     memory_mb: int = field(default_factory=lambda: settings().sandbox_memory_mb)
     cpu_s: int = field(default_factory=lambda: settings().sandbox_cpu_s)
@@ -126,6 +128,7 @@ def bwrap_argv(spec: SandboxSpec, workdir: Path) -> list[str]:
         argv += ["--ro-bind", sock, sock]
     else:
         argv += ["--setenv", "K8S_BROKER_TOKEN", spec.broker_token]
+    argv += ["--setenv", "K8S_TOOL", spec.tool]
     preamble = str(Path(workdir).resolve() / "preamble.py")
     argv += [str(Path(sys.executable).resolve()), "-I", "-S", preamble]
     return argv
@@ -164,6 +167,10 @@ def container_argv(spec: SandboxSpec, workdir: Path, engine: str) -> list[str]:
         f"K8S_BROKER={spec.broker_addr}",
         "-e",
         f"K8S_BROKER_TOKEN={spec.broker_token}",
+        "-e",
+        f"K8S_TOOL={spec.tool}",
+        "-e",
+        f"K8S_TOOL={spec.tool}",
         "-w",
         "/work",
         "python:3.12-slim",
