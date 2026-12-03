@@ -13,7 +13,7 @@ import httpx
 
 from evolv.broker.server import Broker, BrokerConfig, make_broker
 from evolv.broker.token import TokenSource
-from evolv.cluster import ca_for, client_cert_for, get_context, load_kubeconfig
+from evolv.cluster import get_context, load_kubeconfig, tls_for
 from evolv.config import Settings, settings
 from evolv.graph.llm import chat_model, check_egress, token_count
 from evolv.graph.prompts.system import SYSTEM_PROMPT
@@ -79,16 +79,14 @@ class Runtime:
             raise RuntimeError(f"unknown context {context}")
         pol = self.policy.for_context(context)
         if self._http is None:
-            self._http = httpx.AsyncClient(
-                timeout=20.0, verify=ca_for(context), cert=client_cert_for(context)
-            )
+            self._http = httpx.AsyncClient(timeout=20.0, verify=tls_for(context))
         tokens = TokenSource(self._http, info.server, "evolv", "evolv-sa")
         bcfg = BrokerConfig(
             server=info.server,
             socket_path=s.home / "broker.sock",
             extra_groups=pol.extra_api_groups,
             read_configmaps=pol.read_configmaps,
-            verify=ca_for(context),
+            verify=tls_for(context),
         )
         self.broker = make_broker(bcfg, tokens, self.audit, self.run_id)
         for manifest, _ in self.registry.scan().values():

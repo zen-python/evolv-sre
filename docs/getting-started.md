@@ -37,6 +37,9 @@ esre --help
 ```bash
 export EVOLV_BASE_URL="https://api.openai.com/v1"   # any OpenAI-compatible endpoint
 export OPENAI_API_KEY="sk-..."                      # the variable named by api_key_env
+
+`langchain-openai` is a normal dependency, installed by `uv sync`. A headless run imports it only
+when the first model call happens, so the CLI stays small.
 export EVOLV_HOME="$HOME/.evolv"                    # where state lives (default)
 ```
 

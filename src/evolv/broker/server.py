@@ -39,8 +39,9 @@ class BrokerConfig:
     read_configmaps: bool = True
     rate_per_second: float = 20.0
     burst: int = 40
-    # httpx `verify`: a CA bundle path, or False for insecure-skip-tls-verify.
-    verify: str | bool = True
+    # httpx `verify`: an ssl.SSLContext carrying the CA and the client identity,
+    # a CA bundle path, or a bare bool for the system store.
+    verify: Any = True
 
 
 class RateLimiter:

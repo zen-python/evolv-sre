@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from typing import Any
 
 import httpx
 
@@ -39,7 +40,7 @@ class TokenSource:
         namespace: str,
         sa: str,
         expiration_s: int = 3600,
-        verify: str | bool = True,
+        verify: Any = True,
     ) -> None:
         self._client = client
         self._verify = verify

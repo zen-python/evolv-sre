@@ -77,6 +77,11 @@ NetworkPolicy is not enforced by kind's default CNI either: add Calico if you wa
 
 The steps are the same; the difference is who may create the identity and mint tokens.
 
+The bootstrap identity needs `create` on `serviceaccounts/token` in namespace `evolv`: the agent
+mints its own short-lived token. A client-certificate identity (Minikube's `minikube-user`) carries
+no bearer token; the API server authenticates it by its certificate, and a `Bearer` header on the
+same connection is ignored.
+
 | Cluster | Bootstrap identity | Notes |
 | --- | --- | --- |
 | EKS | A role with `create` on the RBAC objects in `evolv` | `aws eks update-kubeconfig`; the CA and the exec credential plugin come from the kubeconfig |

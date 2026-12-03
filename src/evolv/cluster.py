@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import ssl
 import time
 import uuid
 from dataclasses import dataclass
@@ -83,6 +84,24 @@ def client_cert_for(context: str, cfg: dict | None = None) -> tuple[str, str] | 
                 str(Path(os.path.expanduser(key)) if Path(key).is_absolute() else base / key),
             )
     return None
+
+
+def tls_for(context: str, cfg: dict | None = None) -> ssl.SSLContext:
+    """One trust store and identity for every client that talks to this context.
+
+    The certificate pair must go into the SSL context itself: httpx's `cert=`
+    parameter is ignored when `verify` is a path, and the API server then sees an
+    anonymous client and refuses every request.
+    """
+    ca = ca_for(context, cfg)
+    ctx = ssl.create_default_context(cafile=ca if isinstance(ca, str) else None)
+    if ca is False:
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    pair = client_cert_for(context, cfg)
+    if pair is not None:
+        ctx.load_cert_chain(*pair)
+    return ctx
 
 
 def ca_for(context: str, cfg: dict | None = None) -> str | bool:
