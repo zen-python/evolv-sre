@@ -88,10 +88,12 @@ class BaselineTools:
         try:
             result = await tool.ainvoke(args)
         except Exception as exc:
-            self._audit("mcp.call", tool=name, args_sha=args_hash, ok=False, error=str(exc)[:200])
+            self._audit("mcp.call", tool=name, args_sha=args_hash, args=_redacted(args),
+                        ok=False, error=str(exc)[:200])
             raise
         text = result if isinstance(result, str) else str(result)
-        self._audit("mcp.call", tool=name, args_sha=args_hash, ok=True, result_sha=_digest(text))
+        self._audit("mcp.call", tool=name, args_sha=args_hash, args=_redacted(args),
+                    ok=True, result_sha=_digest(text))
         return text
 
     def _audit(self, event: str, **fields: Any) -> None:
@@ -108,3 +110,15 @@ def _digest(payload: Any) -> str:
     """A short content hash: enough to reconcile a call, no content to leak."""
     text = payload if isinstance(payload, str) else json.dumps(payload, sort_keys=True, default=str)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def _redacted(args: dict) -> dict:
+    """The call's arguments with every value replaced by its digest.
+
+    Structural redaction is for Kubernetes objects; a tool argument is opaque text
+    that may itself be sensitive (a namespace can name a tenant), so the audit line
+    keeps the keys — what was asked — and a digest of each value, never the value.
+    """
+    from evolv.security.redact import redact_text
+
+    return {str(k): _digest(redact_text(str(v))) for k, v in (args or {}).items()}
