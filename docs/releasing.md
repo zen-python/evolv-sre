@@ -47,3 +47,4 @@ tar -xzf evolv-sre-0.3.1.tar.gz && cd evolv-sre-0.3.1 && uv sync --locked
 `.github/workflows/ci.yml` runs on every push to `main` and on pull requests: lint, import
 contracts, the full test suite and a CLI smoke test. A red `main` blocks nothing on GitHub by
 default; protect the branch with the `test` job as a required check.
+
