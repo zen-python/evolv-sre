@@ -541,6 +541,7 @@ class AgentApp(App[None]):
 
     async def cmd_chaos(self, args: list[str]) -> None:
         from evolv.chaos import apply_chaos, clean_chaos
+        from evolv.policy import allows_mutation
 
         action = args[0] if args else "status"
         pol = self.session.runtime.policy.for_context(self.session.context)
@@ -551,8 +552,13 @@ class AgentApp(App[None]):
             self._say("chaos scenarios: " + (", ".join(names) or "(none)"))
             self._say(f"policy tier {pol.tier}; apply needs tier local")
             return
-        if pol.tier != "local":
-            self._say("chaos scenarios are only allowed on tier local")
+        if not allows_mutation(pol.tier):
+            ctx = self.session.context
+            self._say(
+                f"chaos scenarios need tier local; {ctx} is tier {pol.tier}. "
+                f"Declare it in ~/.evolv/policy.yaml:\n"
+                f"  clusters:\n    - match: {{context: {ctx}}}\n      tier: local"
+            )
             return
         if action not in ("apply", "clean"):
             self._say("usage: /chaos [status | apply | clean]")
