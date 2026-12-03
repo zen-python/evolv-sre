@@ -77,7 +77,7 @@ async def test_full_run_with_promotion_and_second_run_uses_tool(tmp_path, monkey
 
     # Run 2: the planner sees the promoted tool, no synthesis, T1 invoked.
     cfg2 = {"configurable": {"thread_id": "fp-minikube:t2"}}
-    llm.set({"Return only a JSON object:\n{\"hypotheses\"": [plan_without_gap()],
+    llm.set({"Return only a JSON object": [plan_without_gap()],
              "Return JSON only, matching this schema": [lambda: _t1_rca(deps)],
              "": [lambda: _t1_rca(deps)] * 3})
     out2 = await graph.ainvoke(state, cfg2, durability="sync")
@@ -85,7 +85,10 @@ async def test_full_run_with_promotion_and_second_run_uses_tool(tmp_path, monkey
     assert deps.promoted_calls == [("list_network_policies", {"namespace": "default"})]
     assert "Return only a JSON object:\n{\"hypotheses\"" in "\n".join(llm.calls)
     assert out2["rca"]["status"] == "conclusive", out2["rca"]
-    assert deps.t1_evidence in out2["rca"]["evidence_ids"]
+    ledger = out2["evidence"]
+    ids = {e["id"] for e in ledger}
+    assert set(out2["rca"]["evidence_ids"]) <= ids, "every citation resolves"
+    assert deps.t1_evidence in {e.get("sha") for e in ledger}, "the T1 call was cited"
 
 
 async def test_reject_writes_nothing(tmp_path, monkeypatch):

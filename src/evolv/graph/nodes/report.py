@@ -18,9 +18,14 @@ def make_report(deps: Any):
         rca["cost"].update(
             {
                 "steps": state.get("steps", 0),
+                "llm_calls": budget.get("llm_calls", 0),
                 "tool_calls": budget.get("tool_calls", 0),
+                "sandbox_runs": budget.get("sandbox_runs", 0),
                 "tokens": budget.get("tokens", 0),
-                "tokens_estimated": True,
+                "tokens_estimated": budget.get("tokens_estimated", True),
+                "status_line": deps.meter.status_line(
+                    elapsed_s=max(0.0, __import__("time").time() - (budget.get("started_at") or 0))
+                ),
             }
         )
         if reason:

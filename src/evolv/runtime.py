@@ -15,7 +15,8 @@ from evolv.broker.server import Broker, BrokerConfig, make_broker
 from evolv.broker.token import TokenSource
 from evolv.cluster import get_context, load_kubeconfig, tls_for
 from evolv.config import Settings, settings
-from evolv.graph.llm import chat_model, check_egress, token_count
+from evolv.graph.llm import chat_model, check_egress
+from evolv.graph.meter import Meter
 from evolv.graph.prompts.system import SYSTEM_PROMPT
 from evolv.memory.runbooks import SqliteRunbookStore
 from evolv.policy import Policy, load_policy
@@ -45,6 +46,7 @@ class Runtime:
     # The graph's checkpointer. None means the hardened sqlite file under home;
     # tests and embedders substitute an in-memory saver.
     checkpointer: Any = None
+    meter: Meter = field(init=False)
 
     def __post_init__(self) -> None:
         s = self.settings
@@ -55,6 +57,7 @@ class Runtime:
         self.runbooks = SqliteRunbookStore(s.runbooks_db)
         self.model = s.model
         self.max_tool_calls = s.max_tool_calls
+        self.meter = Meter(run_id=self.run_id)
 
     # ---- cluster identity ------------------------------------------------
     async def fingerprint(self, context: str) -> str:
@@ -130,6 +133,12 @@ class Runtime:
         return {"t0": t0, "t1": t1}
 
     async def call_tool(self, tier: str, name: str, args: dict) -> Any:
+        try:
+            return await self._call_tool(tier, name, args)
+        finally:
+            self.meter.tool(name)
+
+    async def _call_tool(self, tier: str, name: str, args: dict) -> Any:
         if tier == "T1":
             return await self.run_promoted(name, args)
         if self.mcp is None:
@@ -156,6 +165,7 @@ class Runtime:
                 tool=name,
             )
             result = await run_script(spec, Path(td))
+            self.meter.sandbox(name, result.exit_code)
         return {"exit_code": result.exit_code, "stdout": result.stdout, "stderr": result.stderr}
 
     async def run_sandbox(self, code: str) -> Any:
@@ -168,7 +178,9 @@ class Runtime:
                 broker_addr=self.broker_addr,
                 wall_clock_s=self.settings.sandbox_wall_clock_s,
             )
-            return await run_script(spec, Path(td))
+            result = await run_script(spec, Path(td))
+            self.meter.sandbox("sandbox", result.exit_code)
+            return result
 
     async def run_gates_runner(self, spec: SandboxSpec, workdir: Path) -> Any:
         return await run_script(spec, workdir)
@@ -201,9 +213,11 @@ class Runtime:
 
         messages = [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)]
         resp = await self._llm.ainvoke(messages)
-        budget = dict(state.get("budget") or {})
-        budget["tokens"] = budget.get("tokens", 0) + token_count(messages) + token_count([resp])
-        state["budget"] = budget
+        before = self.meter.snapshot()
+        self.meter.llm(messages, resp)
+        after = self.meter.snapshot()
+        # Only the delta goes into state; the reducer adds it to what is there.
+        state["budget"] = {k: after[k] - before[k] for k in ("tokens", "llm_calls")}
         text = resp.content if isinstance(resp.content, str) else str(resp.content)
         return _extract_json(text)
 

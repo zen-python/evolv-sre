@@ -4,6 +4,7 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 from evolv.graph.evidence import evidence_id
+from evolv.graph.meter import Meter
 from evolv.memory.runbooks import SqliteRunbookStore
 from evolv.runtime import _extract_json
 from evolv.sandbox.runner import SandboxResult
@@ -128,6 +129,7 @@ class FakeRuntime:
         self.registry = ToolRegistry(tmp_path / "tools")
         self.runbooks = SqliteRunbookStore(tmp_path / "runbooks.db")
         self.audit = AuditLog(tmp_path / "audit.jsonl")
+        self.meter = Meter(run_id=self.run_id)
         self.broker = _Broker()
         self.checkpointer = InMemorySaver()
         self.promoted_calls = []
@@ -184,11 +186,17 @@ class FakeRuntime:
         budget["tokens"] = budget.get("tokens", 0) + 100
         state["budget"] = budget
         msg = await self.llm.ainvoke([type("M", (), {"content": prompt})()])
+        self.meter.llm([prompt], msg)
         out = _extract_json(msg.content)
+        # Evidence ids are sequential per run, so a scripted citation names a
+        # placeholder that resolves against the ledger this state actually holds.
+        ledger = list(state.get("evidence") or [])
         out["evidence_ids"] = [
             i.format(script_eid=SCRIPT_EID) if isinstance(i, str) else i
             for i in out.get("evidence_ids") or []
         ]
+        by_sha = {e.get("sha"): e["id"] for e in ledger}
+        out["evidence_ids"] = [by_sha.get(i, i) for i in out["evidence_ids"]]
         return out
 
     def record_runbook(self, cluster_fp, state):

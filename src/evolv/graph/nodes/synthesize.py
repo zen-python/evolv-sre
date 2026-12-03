@@ -69,7 +69,8 @@ def make_synthesize(deps: Any):
                 "steps": state.get("steps", 0) + 1,
             }
         result = await deps.run_sandbox(code)
-        eid = evidence_id(f"script:{out.get('name')}", {"stdout": result.stdout})
+        sha = evidence_id(f"script:{out.get('name')}", {"stdout": result.stdout})
+        eid = f"E{len(state.get('evidence') or []) + 1}"
         script = {
             "code": code,
             "stdout": truncate(result.stdout, 4000),
@@ -89,8 +90,10 @@ def make_synthesize(deps: Any):
                 {
                     "id": eid,
                     "source": f"T2:{out.get('name', 'script')}",
+                    "tier": "T2",
                     "tool_call_id": "sandbox",
                     "excerpt": truncate(result.stdout, 2000),
+                    "sha": sha,
                 }
             ],
             "repair_attempts": 0 if result.ok else attempts + 1,

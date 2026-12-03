@@ -53,11 +53,14 @@ def make_plan(deps: Any):
         catalog = await deps.catalog()
         t0 = ", ".join(c["name"] for c in catalog.get("t0", [])) or "none"
         t1 = ", ".join(c["name"] for c in catalog.get("t1", [])) or "none"
+        sha = evidence_id("triage", snap.as_dict())
         triage_ev = {
-            "id": evidence_id("triage", snap.as_dict()),
+            "id": f"E{(len(state.get('evidence') or []) + 1)}",
             "source": "triage_snapshot",
+            "tier": "A0",  # deterministic API reads, not a model tool
             "tool_call_id": "triage",
             "excerpt": truncate(summarize_for_prompt(snap), 2000),
+            "sha": sha,
         }
         prompt = PLAN_PROMPT.format(
             symptom=state.get("symptom", ""),
