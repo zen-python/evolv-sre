@@ -84,11 +84,23 @@ class Broker:
             )
         return self._http
 
+    def _audit(self, event: str, **fields) -> bool:
+        """Write one line, or report that the log is unwritable.
+
+        The audit log is the evidence for every claim this agent makes, so a broker
+        that cannot record a request must not make it: callers refuse on False.
+        """
+        try:
+            self.audit.write(event, run_id=self.run_id, **fields)
+            return True
+        except OSError:
+            return False
+
     async def handle(
         self, method: str, path: str, headers: dict[str, str], body: bytes, tool: str | None = None
     ) -> tuple[int, dict[str, str], bytes]:
         if method != "GET":
-            return self._deny(405, "only GET is allowed", path, tool)
+            return self._deny(405, "only GET is allowed", path, tool, method)
         if self.cfg.socket_path is None:
             if headers.get("x-capability") != self.cfg.capability:
                 return self._deny(403, "bad capability token", path, tool)
@@ -106,18 +118,16 @@ class Broker:
                 allowlist.check_tool_scope(path, declared)
             except allowlist.Denied as exc:
                 return self._deny(403, str(exc), path, tool)
+        # Write ahead: a crash mid-request still leaves a record of the attempt.
+        if not self._audit("broker.request", method="GET", path=path, tool=tool or ""):
+            return self._deny(500, "audit log unwritable; refusing to act unrecorded", path, tool)
         try:
             status, ctype, payload = await self._forward(path, tool)
         except TokenUnavailable as exc:
+            self._audit("broker.result", path=path, status=503, error="token unavailable")
             return self._deny(503, f"token unavailable: {exc}", path, tool)
-        self.audit.write(
-            "broker.request",
-            run_id=self.run_id,
-            method="GET",
-            path=path,
-            status=status,
-            bytes=len(payload),
-            tool=tool or "",
+        self._audit(
+            "broker.result", path=path, status=status, bytes=len(payload), tool=tool or ""
         )
         return status, {"content-type": ctype}, payload
 
@@ -158,16 +168,10 @@ class Broker:
         return resp.status_code, ctype, payload
 
     def _deny(
-        self, status: int, reason: str, path: str, tool: str | None
+        self, status: int, reason: str, path: str, tool: str | None, method: str = "GET"
     ) -> tuple[int, dict, bytes]:
-        self.audit.write(
-            "broker.denied",
-            run_id=self.run_id,
-            method="GET",
-            path=path,
-            status=status,
-            reason=reason,
-            tool=tool,
+        self._audit(
+            "broker.denied", method=method, path=path, status=status, reason=reason, tool=tool
         )
         return status, {"content-type": "application/json"}, json.dumps({"error": reason}).encode()
 
