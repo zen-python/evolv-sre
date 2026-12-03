@@ -160,6 +160,7 @@ Scenario list, gotchas (a real allocator for OOM, Calico for NetworkPolicy) and 
 | [docs/operator-runbook.md](docs/operator-runbook.md) | Day-two operations |
 | [docs/chaos-lab.md](docs/chaos-lab.md) | The evaluation lab |
 | [docs/threat-model.md](docs/threat-model.md) | Assets, trust boundaries, threats |
+| [docs/releasing.md](docs/releasing.md) | Versioning and the release workflow |
 | [AGENTS.md](AGENTS.md) | Contributor contract |
 | [SPEC.md](SPEC.md) | Specification v3 |
 
