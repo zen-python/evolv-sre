@@ -49,6 +49,7 @@ class Evidence(TypedDict):
     excerpt: str
     sha: str
     tier: str
+    subjects: list[dict]
 
 
 class Hypothesis(BaseModel):
@@ -72,7 +73,9 @@ class SuggestedFix(BaseModel):
 class RCA(BaseModel):
     summary: str
     root_cause: RootCause
-    confidence: float = Field(ge=0.0, le=1.0)
+    confidence: float | str = Field(
+        default="low", description="computed level: high | medium | low"
+    )
     evidence_ids: list[str]
     ruled_out: list[str] = Field(default_factory=list)
     blast_radius: str = ""

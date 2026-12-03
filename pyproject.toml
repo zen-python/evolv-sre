@@ -50,7 +50,7 @@ packages = ["src/evolv"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
-markers = ["live: needs a real cluster", "slow: slow tests"]
+markers = ["live: needs a real cluster", "slow: slow tests", "synthetic: reproduces a reported defect from its symptoms, not from a recorded run"]
 
 [tool.ruff]
 line-length = 100

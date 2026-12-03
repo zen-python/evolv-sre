@@ -7,6 +7,7 @@ from typing import Any
 
 from evolv.graph.evidence import evidence_id, truncate
 from evolv.graph.state import AgentState
+from evolv.graph.subjects import parse_target
 from evolv.graph.triage import signature_for, summarize_for_prompt, triage_snapshot
 from evolv.memory.runbooks import as_hint
 from evolv.tools.mcp_client import McpUnavailable
@@ -61,6 +62,7 @@ def make_plan(deps: Any):
             "tool_call_id": "triage",
             "excerpt": truncate(summarize_for_prompt(snap), 2000),
             "sha": sha,
+            "subjects": [s for s in [parse_target(state.get("target") or "", ns)] if s],
         }
         prompt = PLAN_PROMPT.format(
             symptom=state.get("symptom", ""),

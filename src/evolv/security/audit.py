@@ -65,6 +65,11 @@ class AuditLog:
                 if tool and tool != "sandbox":
                     if tool not in promoted:
                         promoted.append(tool)
+                elif tool == "sandbox":
+                    # A script the agent wrote ran against the cluster: say so by the
+                    # name it is audited under instead of folding it into "broker".
+                    if "sandbox" not in promoted:
+                        promoted.append("sandbox")
                 else:
                     broker = True
         return promoted + (["broker"] if broker else [])

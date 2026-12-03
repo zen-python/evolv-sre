@@ -124,7 +124,8 @@ RCA = {
     "evidence_ids": ["{script_eid}"],
     "suggested_fix": {"description": "add an allow rule for port 8080",
                       "patch_diff": "--- a\n+++ b\n",
-                      "dry_run_command": "kubectl apply --dry-run=server -f p.yaml"},
+                      "dry_run_command": "kubectl apply --dry-run=server -f p.yaml",
+                      "operator_steps": ["add a NetworkPolicy allowing ingress to web on 8080"]},
     "verification_steps": ["curl the service"],
     "rollback_note": "delete the policy",
 }

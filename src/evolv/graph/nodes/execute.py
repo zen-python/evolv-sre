@@ -8,6 +8,7 @@ from typing import Any
 from evolv.config import settings
 from evolv.graph.evidence import call_key, evidence_id, is_repeat, truncate
 from evolv.graph.state import AgentState, budget_exhausted
+from evolv.graph.subjects import from_result
 
 SEMAPHORE = 4
 
@@ -50,6 +51,7 @@ def make_execute(deps: Any):
                 "tool_call_id": call_key(tool, args),
                 "excerpt": text,
                 "sha": evidence_id(f"{tool}:{args}", result),
+                "subjects": from_result(result),
             }
 
         results = await asyncio.gather(*(one(c) for c in calls))
