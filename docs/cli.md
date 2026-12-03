@@ -166,6 +166,7 @@ esre purge --days 14
 | `EVOLV_HOME` | `~/.evolv` | Root of agent state |
 | `EVOLV_MODEL` | `gpt-6-luna` | Model name |
 | `EVOLV_BASE_URL` | — | OpenAI-compatible endpoint |
+| `EVOLV_TEMPERATURE` | unset | Sampling temperature; unset sends the provider default, because some models reject `0` |
 | `EVOLV_API_KEY_ENV` | `OPENAI_API_KEY` | Which variable holds the key |
 | `EVOLV_MAX_STEPS` | `12` | Hard step budget |
 | `EVOLV_MAX_TOOL_CALLS` | `40` | Tool calls per run |

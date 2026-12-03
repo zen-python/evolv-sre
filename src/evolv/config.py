@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     model: str = "gpt-6-luna"
     base_url: str | None = None
     api_key_env: str = "OPENAI_API_KEY"
+    # None leaves the provider's default: some models reject temperature=0 outright.
+    temperature: float | None = None
     # budgets (defaults; policy may override per cluster)
     max_steps: int = 12
     max_tool_calls: int = 40

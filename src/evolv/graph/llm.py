@@ -29,7 +29,7 @@ def chat_model() -> Any:
         model=s.model,
         base_url=s.base_url,
         api_key=key or "not-needed-for-local",
-        temperature=0,
+        temperature=s.temperature,
         max_retries=4,
         timeout=120,
     )
