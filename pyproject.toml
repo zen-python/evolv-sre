@@ -1,6 +1,6 @@
 [project]
 name = "evolv-sre"
-version = "0.3.1"
+version = "0.3.2"
 description = "Evolv-SRE: An Evolving SRE Agent for Kubernetes"
 readme = "README.md"
 license = "MIT"
