@@ -15,6 +15,18 @@ def evidence_id(source: str, payload: Any) -> str:
     return f"E{h.hexdigest()[:8]}"
 
 
+def evidence_ref(evidence: list[dict], source: str, payload: Any) -> tuple[str, str]:
+    """(short id, content hash) for a new evidence item.
+
+    A run's ledger is small, so it gets readable ids in production order - `E1`,
+    `E2` - while the content hash is still recorded as `sha` so the same observation
+    is recognisable across runs. Ids are unique within a ledger; a repeat observation
+    is a new item with a new number.
+    """
+    short = f"E{len(evidence) + 1}"
+    return short, evidence_id(source, payload)
+
+
 def truncate(text: str, limit: int = 2000) -> str:
     """Head and tail with a marker, so both the start and the end survive."""
     if len(text) <= limit:

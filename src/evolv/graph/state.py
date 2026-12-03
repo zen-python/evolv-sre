@@ -39,7 +39,7 @@ def merge_budget(left: dict | None, right: dict | None) -> dict:
     return out
 
 
-METERED = ("steps", "tool_calls", "tokens")
+METERED = ("steps", "tool_calls", "tokens", "llm_calls", "sandbox_runs")
 
 
 class Evidence(TypedDict):
@@ -47,6 +47,8 @@ class Evidence(TypedDict):
     source: str
     tool_call_id: str
     excerpt: str
+    sha: str
+    tier: str
 
 
 class Hypothesis(BaseModel):
@@ -92,6 +94,9 @@ class Budget(TypedDict):
     tokens_limit: int
     started_at: float
     wall_clock_s: int
+    llm_calls: int
+    sandbox_runs: int
+    tokens_estimated: bool
 
 
 def new_budget(

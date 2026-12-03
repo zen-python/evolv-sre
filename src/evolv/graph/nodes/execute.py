@@ -42,16 +42,22 @@ def make_execute(deps: Any):
             chars += len(text)
             if chars > limit:
                 text = truncate(text, 500)
-            eid = evidence_id(f"{tool}:{args}", result)
+            tier = call.get("tier", "T0")
             return {
-                "id": eid,
-                "source": f"{call.get('tier', 'T0')}:{tool}",
+                "id": "",  # numbered after the gather, so ids follow call order
+                "source": f"{tier}:{tool}",
+                "tier": tier,
                 "tool_call_id": call_key(tool, args),
                 "excerpt": text,
+                "sha": evidence_id(f"{tool}:{args}", result),
             }
 
         results = await asyncio.gather(*(one(c) for c in calls))
-        evidence = [r for r in results if r]
+        ledger = list(state.get("evidence") or [])
+        evidence = []
+        for r in (r for r in results if r):
+            r["id"] = f"E{len(ledger) + len(evidence) + 1}"
+            evidence.append(r)
         used = len(calls)
         budget = dict(state["budget"])
         budget["tool_calls"] += used
