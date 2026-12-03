@@ -12,6 +12,7 @@ scripts into reusable tools.
 | --- | --- |
 | Run it for the first time | [Getting started](getting-started.md) |
 | Understand how it works | [Architecture](architecture.md) |
+| See the stack and why MCP is not the core | [Technical stack](stack.md) |
 | Put it in front of a real cluster | [Deployment](deployment.md) |
 | Gate a deployment on a verdict | [CI gates](ci-gates.md) |
 | Look up a command or flag | [CLI reference](cli.md) |
