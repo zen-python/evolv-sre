@@ -122,12 +122,29 @@ RCA = {
                    "detail": "default-deny selects web-abc and has no allow rule"},
     "confidence": 0.86,
     "evidence_ids": ["{script_eid}"],
-    "suggested_fix": {"description": "add an allow rule for port 8080",
-                      "patch_diff": "--- a\n+++ b\n",
-                      "dry_run_command": "kubectl apply --dry-run=server -f p.yaml"},
+    "suggested_fix": {"description": "add an allow rule for port 8080"},
     "verification_steps": ["curl the service"],
     "rollback_note": "delete the policy",
 }
+
+def conclusive_rca(**overrides) -> dict:
+    """The RCA a test needs when it asserts `conclusive`.
+
+    The shared `RCA` is deliberately not actionable, so the actionability gate stays
+    visible instead of being satisfied by every fixture. A test that wants a
+    conclusion opts in here, with an enumerated operator action and its target.
+    """
+    rca = {
+        **RCA,
+        "suggested_fix": {
+            "description": "add an allow rule for port 8080",
+            "operator_action": "fix_upstream_source",
+            "operator_steps": ["add a NetworkPolicy allowing ingress to web on 8080"],
+        },
+    }
+    rca.update(overrides)
+    return rca
+
 
 SCRIPT_RESPONSE = {
     "name": "list_network_policies",
@@ -150,8 +167,8 @@ def promotion_llm():
     return FakeLLM({
         "Return only a JSON object:\n{\"hypotheses\"": [plan_with_gap()],
         "Write a single Python script": [SCRIPT_RESPONSE],
-        "Return JSON only, matching this schema": [RCA],
-        "": [RCA] * 10,
+        "Return JSON only, matching this schema": [conclusive_rca()],
+        "": [conclusive_rca()] * 10,
     })
 
 
@@ -208,13 +225,20 @@ class FakeRuntime:
             self.promoted_calls.append((name, args))
             self.meter.sandbox(name, 0)  # a promoted tool is a sandbox run
             self.audit.write("broker.request", run_id=self.run_id, path="/apis/netpol", tool=name)
-            result = {"exit_code": 0, "stdout": '[{"name": "default-deny"}]', "stderr": ""}
+            result = {"exit_code": 0, "stdout": '[{"name": "default-deny"}]', "stderr": "",
+                      "items": [{"kind": "NetworkPolicy",
+                                 "metadata": {"name": "default-deny", "namespace": "default"}}]}
             self.t1_evidence = evidence_id(f"{name}:{args}", result)
             return result
         self.t0_calls.append((name, args))
         self.meter.tool(name)
         self.audit.write("broker.request", run_id=self.run_id, path=f"/api/v1/{name}", tool="")
-        return {"pods": [{"name": "web-abc", "phase": "Running"}]}
+        return {"items": [{"kind": "Pod",
+                          "metadata": {"name": "web-abc", "namespace": "default"},
+                          "status": {"phase": "Running"}}]}
+
+    def script_paths(self):
+        return ["/apis/networking.k8s.io/v1/namespaces/default/networkpolicies/default-deny"]
 
     async def run_sandbox(self, code):
         self.sandbox_calls += 1

@@ -34,7 +34,8 @@ def test_tools_come_from_the_audit_log():
 def test_the_sandbox_names_itself_in_the_audit():
     audit = AuditLog(Path(tempfile.mkdtemp()) / "audit.jsonl")
     audit.write("broker.request", run_id="r", path="/pods", tool="sandbox")
-    assert audit.tools_for("r") == ["broker"], "a plain script is the broker, not a tool claim"
+    # U4: a script that ran is reported as such, never folded into "broker".
+    assert audit.tools_for("r") == ["sandbox"]
 
 
 async def test_a_conclusive_rca_with_open_questions_is_sent_back_to_work():
@@ -48,7 +49,11 @@ async def test_a_conclusive_rca_with_open_questions_is_sent_back_to_work():
         "confidence": 0.8,
         "evidence_ids": ["E1"],
         "suggested_fix": {"description": "raise the limit"},
-        "follow_ups": ["what is the Deployment's memory limit?", "what is peak usage?"],
+        "open_questions": [
+            {"kind": "read_object", "target": "deploy/hog",
+             "question": "what is the Deployment memory limit?"},
+            {"kind": "metrics", "target": "deploy/hog", "question": "peak usage?"},
+        ],
         "status": "conclusive",
     }
     deps = FakeRuntime(Path(tempfile.mkdtemp()), FakeLLM({"": [rca]}))

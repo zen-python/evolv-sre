@@ -5,7 +5,7 @@ import pytest
 from evolv.eval.replay import RecordedModel, ReplayExhausted, exchange, load_run, save_run
 from evolv.eval.runner import run_scenario
 from evolv.eval.scoring import summarize
-from tests.conftest import NETPOL_SCRIPT, RCA, FakeLLM, FakeRuntime
+from tests.conftest import NETPOL_SCRIPT, FakeLLM, FakeRuntime, conclusive_rca
 
 EXPECTED = {
     "id": "06",
@@ -36,7 +36,7 @@ def _scripted() -> FakeLLM:
         "next_calls": [],
     }
     rca = {
-        **RCA,
+        **conclusive_rca(),
         "root_cause": {"cls": "network_policy", "resource": "networkpolicies/default-deny",
                        "detail": "default-deny has no allow rule"},
         "evidence_ids": [SCRIPT_EVIDENCE],

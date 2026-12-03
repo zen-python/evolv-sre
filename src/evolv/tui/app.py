@@ -181,7 +181,8 @@ class AgentApp(App[None]):
         rc = rca.get("root_cause") or {}
         fix = rca.get("suggested_fix") or {}
         lines = [
-            f"RCA [{rca.get('status', 'conclusive')}] confidence {rca.get('confidence', 0):.2f}",
+            f"RCA [{rca.get('status', 'conclusive')}] confidence "
+            f"{str(rca.get('confidence', 'unknown')).upper()}",
             f"class {rc.get('cls', '?')}  resource {rc.get('resource', '?')}",
             rca.get("summary", ""),
             f"cited {len(rca.get('evidence_ids') or [])} evidence item(s)",

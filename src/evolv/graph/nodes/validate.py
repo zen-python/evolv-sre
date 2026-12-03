@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from evolv.graph import confidence as confidence_mod
+from evolv.graph import fix as fix_mod
+from evolv.graph import questions as questions_mod
 from evolv.graph.evidence import truncate, validate_rca
 from evolv.graph.state import AgentState, budget_exhausted
 
@@ -40,25 +43,34 @@ def make_validate(deps: Any):
             ),
         )
         rca = await deps.llm_json(prompt, state, key="rca")
-        errors = validate_rca(rca, state.get("evidence", []))
-        open_questions = [q for q in (rca.get("follow_ups") or []) if q.strip()]
-        status = rca.get("status")
-        if not errors and status == "conclusive" and open_questions:
-            # A question an available tool could answer is work left undone, not a
-            # conclusion: loop back to plan with the questions rather than print
-            # them as hedges under a confident verdict.
-            errors.append(
-                "conclusive RCA leaves open questions; answer them with tools "
-                f"({len(open_questions)}): {open_questions[:3]}"
-            )
-            rca["status"] = "inconclusive"
+        evidence = state.get("evidence", [])
+        errors = validate_rca(rca, evidence)
+        # Structured questions only: a kind we can map to a tool, or it is dropped.
+        calls, dropped = questions_mod.to_calls(rca.get("open_questions") or [], evidence)
+        open_questions = [q.get("question") for q in rca.get("open_questions") or [] if q]
+        rca["dropped_questions"] = dropped
         budget = dict(state["budget"])
         budget["steps"] = state.get("steps", 0)  # a check, not a delta: the reducer adds steps
         exhausted = budget_exhausted(budget)
+        rca["answerable_questions"] = len(calls)
+        status, reasons = fix_mod.resolve_status(
+            rca,
+            evidence,
+            {"exhausted": bool(exhausted), "can_loop": questions_mod.may_loop(state)},
+            fix_mod._action_from_rca(rca),
+        )
+        rca["status"] = status
+        rca["status_reasons"] = reasons
+        if status != "conclusive":
+            errors.append(f"not conclusive: {', '.join(reasons) or 'unspecified'}")
+        rca["confidence"] = confidence_mod.assess(rca, evidence)["level"]
+        rca["confidence_detail"] = confidence_mod.assess(rca, evidence)
         return {
             "rca": rca,
             "validation_errors": errors,
             "open_questions": open_questions if errors else [],
+            "next_calls": calls if errors and questions_mod.may_loop(state) else [],
+            **(questions_mod.record_loop(state) if errors and calls else {}),
             "inconclusive_reason": exhausted,
             "budget": budget,
             "steps": state.get("steps", 0) + 1,

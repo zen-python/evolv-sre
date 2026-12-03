@@ -19,7 +19,7 @@ def render(
         f"- Cluster: `{context}` (fingerprint `{cluster_fp}`)",
         f"- Detected: {datetime.now(UTC).isoformat(timespec='seconds')}",
         f"- Status: {rca.get('status', 'conclusive')}",
-        f"- Confidence: {rca.get('confidence', 0)}",
+        f"- Confidence: {str(rca.get('confidence', 'unknown')).upper()}",
         "",
         "## Timeline",
         "",

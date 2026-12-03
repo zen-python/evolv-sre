@@ -60,8 +60,8 @@ def validate_rca(rca: dict, evidence: list[dict]) -> list[str]:
     missing = [c for c in cited if c not in ids]
     if missing:
         errors.append(f"RCA cites unknown evidence ids: {missing}")
-    if not (0.0 <= float(rca.get("confidence", -1)) <= 1.0):
-        errors.append("confidence must be between 0 and 1")
+    # Confidence is computed from the checklist (graph/confidence.py), never parsed
+    # from the model, so there is no number to validate here.
     from evolv.graph.triage import TAXONOMY
 
     rc = rca.get("root_cause") or {}
@@ -74,6 +74,24 @@ def validate_rca(rca: dict, evidence: list[dict]) -> list[str]:
         errors.append("suggested_fix needs a description")
     if not rca.get("summary"):
         errors.append("summary is required")
+    # Subject check: a real id cited for another object is still a wrong citation.
+    from evolv.graph.subjects import parse_target, supports
+
+    cited_ev = [e for e in evidence if e["id"] in cited]
+    subjects = [ref for e in cited_ev for ref in (e.get("subjects") or [])]
+    target = rca.get("target_ref") or parse_target(
+        rc.get("resource") or "", (rc.get("namespace") or "")
+    )
+    # Only judge subjects when the wrapper recorded them: an evidence item with none
+    # predates subject refs (or came from a tool that names no object), and the
+    # excerpt check below still applies to it.
+    if rc.get("cls") != "healthy" and cited and subjects and not supports(
+        subjects, target, rc.get("resource") or ""
+    ):
+        errors.append(
+            f"cited evidence subject is not {rc.get('resource')} or its owner chain: "
+            f"{subjects[:4]}"
+        )
     # Support check: the cited excerpts must mention the resource or the class.
     resource = (rc.get("resource") or "").split("/")[-1]
     excerpts = " ".join(e["excerpt"] for e in evidence if e["id"] in cited).lower()

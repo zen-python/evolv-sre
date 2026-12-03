@@ -18,7 +18,7 @@ Investigation method:
 - Dependency chain: Ingress -> Service -> EndpointSlices -> Pods -> Node, PVC, Quota,
   NetworkPolicy, DNS.
 - Rank hypotheses, each with a falsifying check.
-- Conclude with evidence ids and a confidence in [0, 1].
+- Conclude with evidence ids. Confidence is computed from the evidence, not stated by you.
 - Propose a fix as text: description, patch diff, dry-run command, verification steps,
   rollback note. Never execute it.
 

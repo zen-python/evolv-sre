@@ -10,6 +10,7 @@ from typing import Any
 from evolv.config import settings
 from evolv.graph.evidence import evidence_id, truncate
 from evolv.graph.state import AgentState
+from evolv.graph.subjects import from_paths
 from evolv.security.ast_lint import lint_script
 
 SCRIPT_PROMPT = """\
@@ -94,6 +95,9 @@ def make_synthesize(deps: Any):
                     "tool_call_id": "sandbox",
                     "excerpt": truncate(result.stdout, 2000),
                     "sha": sha,
+                    "subjects": from_paths(
+                        deps.script_paths() if hasattr(deps, "script_paths") else []
+                    ),
                 }
             ],
             "repair_attempts": 0 if result.ok else attempts + 1,
