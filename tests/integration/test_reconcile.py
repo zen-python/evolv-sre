@@ -8,15 +8,16 @@ and everything derived from it still agree with each other.
 
 from pathlib import Path
 
-import pytest
-
-from evolv.graph.meter import Meter
 from evolv.runtime import Runtime
 from tests.conftest import FakeLLM, FakeRuntime
 
 
-def _broker_requests(deps) -> list[dict]:
-    return [r for r in deps.audit.records() if r.get("event") == "broker.request"]
+def _broker_requests(deps, run_id: str | None = None) -> list[dict]:
+    return [
+        r
+        for r in deps.audit.records()
+        if r.get("event") == "broker.request" and (run_id is None or r.get("run_id") == run_id)
+    ]
 
 
 async def test_tool_calls_and_sandbox_runs_match_the_audit(tmp_path, monkeypatch):
@@ -67,17 +68,35 @@ async def test_every_llm_round_trip_is_metered(tmp_path):
     assert "state:plan" in llm.calls and "state:rca" in llm.calls
 
 
-@pytest.mark.slow
-async def test_the_real_runtime_meters_each_broker_request_once(tmp_path, monkeypatch):
-    """Same invariant on the production Runtime, with the broker in front of a fake API."""
+def test_the_real_runtime_meters_each_broker_request_once(tmp_path, monkeypatch):
+    """The production Runtime meters a call and the broker records it, once each.
+
+    No cluster: the broker's forwarder is replaced, but the audit write and the
+    metering both happen in the real code paths under test.
+    """
+    import asyncio
+
     monkeypatch.setenv("EVOLV_HOME", str(tmp_path / "home"))
-    rt = Runtime(context="minikube")
-    try:
-        rt.meter = Meter(run_id=rt.run_id)
-        # The broker is the only writer of broker.request; the meter is the only
-        # writer of tool counts. One call must produce exactly one of each.
-        rt.audit.write("broker.request", run_id=rt.run_id, path="/api/v1/nodes")
-        rt.meter.tool("nodes")
-        assert rt.meter.tool_calls == len(_broker_requests(rt))
-    finally:
-        await rt.close()
+
+    async def go():
+        rt = Runtime(context="minikube")
+        try:
+            async def fake_forward(path, tool=None):
+                return 200, "application/json", b"{}"
+
+            from evolv.broker.server import Broker, BrokerConfig
+
+            broker = Broker(BrokerConfig(server="https://example.invalid"), None, rt.audit,
+                            run_id=rt.run_id)
+            broker._forward = fake_forward
+            await broker.handle(
+                "GET", "/api/v1/nodes", {"x-capability": broker.cfg.capability}, b"", None
+            )
+            assert len(_broker_requests(rt, rt.run_id)) == 1
+            assert rt.meter.tool_calls == 0, "the meter is fed by call_tool, not by the broker"
+            rt.meter.tool("nodes")
+            assert rt.meter.tool_calls == len(_broker_requests(rt, rt.run_id))
+        finally:
+            await rt.close()
+
+    asyncio.run(go())

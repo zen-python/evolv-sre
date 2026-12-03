@@ -110,6 +110,15 @@ class Broker:
             status, ctype, payload = await self._forward(path, tool)
         except TokenUnavailable as exc:
             return self._deny(503, f"token unavailable: {exc}", path, tool)
+        self.audit.write(
+            "broker.request",
+            run_id=self.run_id,
+            method="GET",
+            path=path,
+            status=status,
+            bytes=len(payload),
+            tool=tool or "",
+        )
         return status, {"content-type": ctype}, payload
 
     def register_tool(self, name: str, api_calls: list[str]) -> None:
@@ -146,15 +155,6 @@ class Broker:
                 payload = redact_text(raw.decode("utf-8", "replace")).encode()
         else:
             payload = redact_text(raw.decode("utf-8", "replace")).encode()
-        self.audit.write(
-            "broker.request",
-            run_id=self.run_id,
-            method="GET",
-            path=path,
-            status=resp.status_code,
-            bytes=len(payload),
-            tool=tool or "",
-        )
         return resp.status_code, ctype, payload
 
     def _deny(
