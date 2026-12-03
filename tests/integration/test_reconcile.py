@@ -1,4 +1,5 @@
 """The meter cannot catch its own misses: reconcile it against the audit log.
+import json
 
 Every broker request is written by the broker itself, not by the code that was
 supposed to meter the call, so the two records are independent witnesses of the
@@ -6,6 +7,7 @@ same run. If a code path forgets to meter, this test fails even though the meter
 and everything derived from it still agree with each other.
 """
 
+import json
 from pathlib import Path
 
 from evolv.runtime import Runtime
@@ -58,9 +60,9 @@ async def test_a_failing_tool_is_still_counted(tmp_path):
 async def test_every_llm_round_trip_is_metered(tmp_path):
     """Keyed by graph state, not prompt text, so a wording change cannot reroute it."""
     llm = FakeLLM({"": [{"summary": "x"}] * 4})
-    llm.set_state({"plan": [{"hypotheses": [], "next_calls": []}],
-                   "rca": [{"summary": "x"}],
-                   "script": [{"code": "print(1)"}]})
+    llm.set_state({"plan@0#0": [{"hypotheses": [], "next_calls": []}],
+                   "rca@0#0": [{"summary": "x"}],
+                   "script@0#0": [{"code": "print(1)"}]})
     deps = FakeRuntime(Path(tmp_path), llm)
     await deps.llm_json("any wording at all", {}, key="plan")
     await deps.llm_json("different wording", {}, key="rca")
@@ -100,3 +102,113 @@ def test_the_real_runtime_meters_each_broker_request_once(tmp_path, monkeypatch)
             await rt.close()
 
     asyncio.run(go())
+
+
+def _broker_events(deps, run_id: str | None = None) -> list[dict]:
+    return [r for r in deps.audit.records() if r.get("run_id") == (run_id or getattr(deps, "run_id", None))]
+
+
+async def test_the_broker_writes_ahead_and_records_the_result(tmp_path):
+    """A crash mid-request still leaves the attempt in the log."""
+    from evolv.broker.server import Broker, BrokerConfig
+    from evolv.security.audit import AuditLog
+
+    audit = AuditLog(tmp_path / "a.jsonl")
+    broker = Broker(BrokerConfig(server="https://example.invalid"), None, audit, run_id="r")
+
+    async def boom(path, tool=None):
+        raise RuntimeError("connection reset")
+
+    broker._forward = boom
+    try:
+        await broker.handle(
+            "GET", "/api/v1/nodes", {"x-capability": broker.cfg.capability}, b"", None
+        )
+    except RuntimeError:
+        pass
+    events = [r["event"] for r in audit.records()]
+    assert events.count("broker.request") == 1, "the attempt is recorded before it happens"
+    assert "broker.result" not in events, "no result line when no result arrived"
+
+
+async def test_a_denied_request_is_recorded(tmp_path):
+    """Zero mutation is proven by the attempts that were blocked, not only the ones allowed."""
+    from evolv.broker.server import Broker, BrokerConfig
+    from evolv.security.audit import AuditLog
+
+    audit = AuditLog(tmp_path / "b.jsonl")
+    broker = Broker(BrokerConfig(server="https://example.invalid"), None, audit, run_id="r")
+    for method, path in (("POST", "/api/v1/nodes"), ("GET", "/api/v1/namespaces/default/secrets")):
+        await broker.handle(method, path, {"x-capability": broker.cfg.capability}, b"", None)
+    denied = [r for r in audit.records() if r["event"] == "broker.denied"]
+    assert [d["method"] for d in denied] == ["POST", "GET"]
+    assert denied[0]["status"] == 405 and denied[1]["status"] == 403
+    assert all(d["path"] for d in denied), "the path that was refused is recorded"
+
+
+async def test_an_unwritable_audit_refuses_the_request(tmp_path, monkeypatch):
+    """Fail closed: no unrecorded request may reach the cluster."""
+    from evolv.broker.server import Broker, BrokerConfig
+    from evolv.security.audit import AuditLog
+
+    audit = AuditLog(tmp_path / "c.jsonl")
+    broker = Broker(BrokerConfig(server="https://example.invalid"), None, audit, run_id="r")
+    forwarded = []
+
+    async def forward(path, tool=None):
+        forwarded.append(path)
+        return 200, "application/json", b"{}"
+
+    broker._forward = forward
+
+    def unwritable(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(audit, "write", unwritable)
+    status, _headers, body = await broker.handle(
+        "GET", "/api/v1/nodes", {"x-capability": broker.cfg.capability}, b"", None
+    )
+    assert status == 500 and b"unwritable" in body
+    assert forwarded == [], "the request must not be forwarded"
+
+
+async def test_a_t0_call_is_audited_even_though_it_bypasses_the_broker(tmp_path):
+    """The MCP path reaches the API server directly, so it writes its own line."""
+    from evolv.security.audit import AuditLog
+    from evolv.tools.mcp_client import BaselineTools, McpServerConfig
+
+    audit = AuditLog(tmp_path / "mcp.jsonl")
+    tools = BaselineTools(McpServerConfig(command="fake", args=[]), audit=audit, run_id="r")
+
+    class _Tool:
+        async def ainvoke(self, args):
+            return '{"items": []}'
+
+    tools._tools = {"pods_list": _Tool()}
+    await tools.call("pods_list", {"namespace": "default"})
+    records = [r for r in audit.records() if r["event"] == "mcp.call"]
+    assert len(records) == 1
+    rec = records[0]
+    assert rec["tool"] == "pods_list" and rec["ok"] is True
+    assert rec["args_sha"] and rec["result_sha"] and len(rec["args_sha"]) == 16
+    assert "namespace" not in json.dumps(rec), "no cluster content in the audit line"
+
+
+async def test_a_failing_t0_call_is_audited_too(tmp_path):
+    from evolv.security.audit import AuditLog
+    from evolv.tools.mcp_client import BaselineTools, McpServerConfig
+
+    audit = AuditLog(tmp_path / "mcp2.jsonl")
+    tools = BaselineTools(McpServerConfig(command="fake", args=[]), audit=audit, run_id="r")
+
+    class _Tool:
+        async def ainvoke(self, args):
+            raise RuntimeError("server crashed")
+
+    tools._tools = {"pods_list": _Tool()}
+    try:
+        await tools.call("pods_list", {})
+    except RuntimeError:
+        pass
+    rec = next(r for r in audit.records() if r["event"] == "mcp.call")
+    assert rec["ok"] is False and "server crashed" in rec["error"]

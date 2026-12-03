@@ -39,6 +39,7 @@ class FakeLLM:
     def __init__(self, responses: dict[str, list[dict]] | None = None) -> None:
         self.responses: dict[str, list[dict]] = {}
         self.by_state: dict[str, list[dict]] = {}
+        self.allow_fallback = False
         self.calls: list[str] = []
         if responses:
             self.set(responses)
@@ -46,9 +47,15 @@ class FakeLLM:
     def set(self, responses: dict[str, list[dict]]) -> None:
         self.responses = {k: list(v) for k, v in responses.items()}
 
-    def set_state(self, responses: dict[str, list[dict]]) -> None:
+    def set_state(self, responses: dict[str, list[dict]], allow_fallback: bool = False) -> None:
+        """Key answers by graph state. Unmatched keys fail unless fallback is opted into.
+
+        A silent bare-node fallback can answer a state it was never meant for, which
+        is how a test starts passing for the wrong reason.
+        """
         self.by_state = {k: list(v) for k, v in responses.items()}
         self.responses = {}
+        self.allow_fallback = allow_fallback
 
     @staticmethod
     def state_keys(node: str, state: dict) -> list[str]:
@@ -58,12 +65,16 @@ class FakeLLM:
 
     async def by_graph_state(self, node: str, state: dict):
         self.calls.append(f"state:{node}")
-        for key in self.state_keys(node, state):
+        exact, bare = self.state_keys(node, state)
+        for key in ([exact] + ([bare] if self.allow_fallback else [])):
             if self.by_state.get(key):
                 return _Msg(_as_json(self.by_state[key].pop(0)))
         if self.responses.get(DEFAULT):
             return _Msg(_as_json(self.responses[DEFAULT].pop(0)))
-        raise AssertionError(f"no scripted response for state {node} step {state.get('steps')}")
+        hint = "" if self.allow_fallback else " (bare-node fallback is off)"
+        raise AssertionError(
+            f"no scripted response for state {exact}{hint}; scripted: {sorted(self.by_state)}"
+        )
 
     async def ainvoke(self, messages):
         prompt = messages[-1].content

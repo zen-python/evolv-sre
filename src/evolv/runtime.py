@@ -101,7 +101,9 @@ class Runtime:
                     command=os.environ["EVOLV_MCP_COMMAND"],
                     args=os.environ.get("EVOLV_MCP_ARGS", "").split(),
                     allowed_contexts=[context],
-                )
+                ),
+                audit=self.audit,
+                run_id=self.run_id,
             )
 
     async def close(self) -> None:
