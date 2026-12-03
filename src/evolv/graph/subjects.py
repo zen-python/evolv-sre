@@ -107,14 +107,85 @@ def parse_target(target: str, namespace: str = "") -> dict | None:
     return None
 
 
+# kubectl short names, written out rather than guessed by prefix. `po` is Pod and
+# nothing else; `deploy` is Deployment; an unknown or ambiguous name raises instead of
+# silently matching whatever happens to share a prefix. v3.2 can fill this from
+# discovery short names.
+SHORT_NAMES: dict[str, str] = {
+    "po": "Pod",
+    "pods": "Pod",
+    "pod": "Pod",
+    "deploy": "Deployment",
+    "deployment": "Deployment",
+    "deployments": "Deployment",
+    "rs": "ReplicaSet",
+    "replicaset": "ReplicaSet",
+    "replicasets": "ReplicaSet",
+    "sts": "StatefulSet",
+    "statefulset": "StatefulSet",
+    "statefulsets": "StatefulSet",
+    "ds": "DaemonSet",
+    "daemonset": "DaemonSet",
+    "daemonsets": "DaemonSet",
+    "job": "Job",
+    "jobs": "Job",
+    "cj": "CronJob",
+    "cronjob": "CronJob",
+    "cronjobs": "CronJob",
+    "svc": "Service",
+    "service": "Service",
+    "services": "Service",
+    "ep": "Endpoints",
+    "endpoints": "Endpoints",
+    "endpointslice": "EndpointSlice",
+    "endpointslices": "EndpointSlice",
+    "ing": "Ingress",
+    "ingress": "Ingress",
+    "ingresses": "Ingress",
+    "netpol": "NetworkPolicy",
+    "networkpolicy": "NetworkPolicy",
+    "networkpolicies": "NetworkPolicy",
+    "pvc": "PersistentVolumeClaim",
+    "persistentvolumeclaim": "PersistentVolumeClaim",
+    "persistentvolumeclaims": "PersistentVolumeClaim",
+    "pdb": "PodDisruptionBudget",
+    "poddisruptionbudget": "PodDisruptionBudget",
+    "hpa": "HorizontalPodAutoscaler",
+    "horizontalpodautoscaler": "HorizontalPodAutoscaler",
+    "quota": "ResourceQuota",
+    "resourcequota": "ResourceQuota",
+    "limitrange": "LimitRange",
+    "no": "Node",
+    "node": "Node",
+    "nodes": "Node",
+    "ev": "Event",
+    "event": "Event",
+    "events": "Event",
+    "cm": "ConfigMap",
+    "configmap": "ConfigMap",
+    "configmaps": "ConfigMap",
+    "crd": "CustomResourceDefinition",
+    "customresourcedefinition": "CustomResourceDefinition",
+}
+
+# Inputs that match more than one kind are refused, never guessed.
+AMBIGUOUS = {"p": ("Pod", "PersistentVolumeClaim")}
+
+
+class UnknownKind(ValueError):
+    """A kind name that is not in the alias table: refused rather than guessed."""
+
+
 def normalize_kind(kind: str) -> str:
-    """`deploy`, `deployment` and `Deployment` are the same kind; so are `svc`, `service`."""
+    """Map a kubectl short name or a proper kind to the proper kind."""
     key = kind.strip().lower()
-    for resource, proper in KIND_FOR_RESOURCE.items():
-        names = {proper.lower(), resource, resource[:-1]}
-        if key in names or (len(key) >= 3 and any(n.startswith(key) for n in names)):
-            return proper
-    return kind
+    if key in AMBIGUOUS:
+        raise UnknownKind(
+            f"{kind!r} is ambiguous: {', '.join(AMBIGUOUS[key])}; write the kind in full"
+        )
+    if key in SHORT_NAMES:
+        return SHORT_NAMES[key]
+    raise UnknownKind(f"unknown object kind {kind!r}; known short names: {sorted(SHORT_NAMES)}")
 
 
 def supports(cited: list[dict], target: dict | None, rca_resource: str = "") -> bool:

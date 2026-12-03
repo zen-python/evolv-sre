@@ -1,6 +1,9 @@
 """The status rule, structural question coverage, enumerated actions, legacy confidence."""
 
 import pytest
+from hypothesis import given
+from hypothesis import settings as hyp_settings
+from hypothesis import strategies as st
 
 from evolv.graph.fix import FixProposal, ObjRef, resolve_status
 from evolv.graph.questions import answered, to_calls
@@ -115,8 +118,8 @@ def test_answered_questions_are_not_sent_back_to_a_tool():
 # ---- legacy confidence -----------------------------------------------------
 
 
-@pytest.mark.parametrize("value, level", [(0.2, "low"), (0.6, "medium"), (0.9, "high")])
-def test_a_legacy_float_confidence_loads_as_a_level(value, level):
+@pytest.mark.parametrize("value, level", [(0.2, "low"), (0.6, "medium"), (0.9, "medium")])
+def test_a_legacy_float_confidence_caps_at_medium(value, level):
     from evolv.graph.state import RCA
 
     with pytest.warns(DeprecationWarning):
@@ -124,6 +127,7 @@ def test_a_legacy_float_confidence_loads_as_a_level(value, level):
                   confidence=value, evidence_ids=["E1"],
                   suggested_fix={"description": "x"})
     assert rca.confidence == level
+    assert rca.legacy_confidence is True
 
 
 def test_a_level_is_accepted_unchanged():
@@ -142,3 +146,102 @@ def test_a_nonsense_confidence_is_rejected():
     with pytest.raises(ValidationError):
         RCA(summary="s", root_cause={"cls": "network_policy", "resource": "deploy/hog", "detail": "d"},
             confidence="very sure", evidence_ids=[], suggested_fix={"description": "x"})
+
+
+# ---- monotonicity, per-action evidence, loop routes ------------------------
+
+STATUSES = ["conclusive", "likely", "inconclusive"]
+RANK = {"conclusive": 0, "likely": 1, "inconclusive": 2}
+
+
+@hyp_settings(max_examples=200, deadline=None)
+@given(
+    status=st.sampled_from([*STATUSES, "nonsense"]),
+    exhausted=st.booleans(),
+    can_loop=st.booleans(),
+    answerable=st.integers(min_value=0, max_value=3),
+    has_fix=st.booleans(),
+    fix_valid=st.booleans(),
+    unscoped=st.booleans(),
+)
+def test_resolve_status_is_monotonic(status, exhausted, can_loop, answerable, has_fix, fix_valid,
+                                     unscoped):
+    """No input combination may lift a status above what any single cap allows."""
+    evidence = [{"id": "E1", "source": "triage_snapshot", "tool_call_id": "t",
+                 "excerpt": "x", "subjects": [] if unscoped else [{"kind": "Deployment",
+                                                                 "name": "hog"}]}]
+    fix = None
+    if has_fix:
+        fix = ACTION if fix_valid else ACTION.model_copy(update={"evidence_ids": []})
+    rca = {"status": status, "root_cause": {"cls": "network_policy", "resource": "deploy/hog"},
+           "evidence_ids": ["E1"], "answerable_questions": answerable}
+    out, reasons = resolve_status(rca, evidence, {"exhausted": exhausted, "can_loop": can_loop},
+                                  fix)
+    assert out in RANK
+    ceilings = ["conclusive"]
+    if status == "nonsense":
+        ceilings.append("inconclusive")
+    if exhausted:
+        ceilings.append("inconclusive")
+    if answerable:
+        ceilings.append("likely" if can_loop else "inconclusive")
+    if unscoped:
+        ceilings.append("likely")
+    if not has_fix or not fix_valid:
+        ceilings.append("likely")
+    ceiling = max(ceilings, key=lambda s: RANK[s])
+    assert RANK[out] >= RANK[ceiling], f"{out} exceeds ceiling {ceiling}; reasons {reasons}"
+
+
+def test_every_action_names_evidence_it_could_plausibly_rest_on():
+    from evolv.graph.fix import OPERATOR_ACTIONS, REQUIRED_SUBJECTS
+
+    assert set(OPERATOR_ACTIONS) == set(REQUIRED_SUBJECTS), "every action declares its subjects"
+
+
+def test_an_action_without_its_subject_is_rejected():
+    pod_evidence = [{"id": "E1", "source": "T0:pods_list", "tool_call_id": "t", "excerpt": "x",
+                     "subjects": [{"kind": "Pod", "name": "hog-1"}]}]
+    quota = ACTION.model_copy(update={"operator_action": "adjust_quota", "cls": "quota"})
+    status, reasons = resolve_status(
+        {"status": "conclusive", "root_cause": {"cls": "quota", "resource": "deploy/hog"},
+         "evidence_ids": ["E1"]},
+        pod_evidence, {}, quota,
+    )
+    assert status == "likely" and "proposal_invalid" in reasons
+
+
+def test_every_failure_class_has_a_valid_action_or_stays_likely():
+    """No class is unreachable, and none gets a free pass."""
+    from evolv.graph.fix import OPERATOR_ACTIONS
+    from evolv.graph.triage import TAXONOMY
+
+    covered = {cls for classes in OPERATOR_ACTIONS.values() for cls in classes}
+    for cls in TAXONOMY:
+        if cls == "healthy":
+            continue
+        if cls not in covered:
+            # Explicitly not actionable by an operator step: the run stays likely.
+            rca = {"status": "conclusive", "root_cause": {"cls": cls, "resource": "deploy/hog"},
+                   "evidence_ids": ["E1"]}
+            status, _ = resolve_status(rca, EVIDENCE, {}, None)
+            assert status == "likely", cls
+
+
+def test_the_loop_cap_stops_after_two_rounds():
+    from evolv.graph.questions import MAX_LOOPS, may_loop
+
+    budget = {"steps_limit": 20}
+    for loops in range(MAX_LOOPS):
+        assert may_loop({"budget": budget, "steps": 2, "question_loops": loops})
+    assert not may_loop({"budget": budget, "steps": 2, "question_loops": MAX_LOOPS})
+
+
+def test_no_budget_for_the_loop_means_no_return_to_plan():
+    from evolv.graph.builder import route_after_validate
+
+    out = {"validation_errors": ["x"], "next_calls": [{"tool": "pods_list"}],
+           "repair_attempts": 0, "inconclusive_reason": "steps"}
+    assert route_after_validate(out) == "report"
+    capped = {"validation_errors": ["x"], "next_calls": [], "repair_attempts": 0}
+    assert route_after_validate(capped) == "triage_and_plan"

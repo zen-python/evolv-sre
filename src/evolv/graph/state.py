@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Annotated, Any, Literal, TypedDict
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
 
 def add_evidence(left: list, right: list) -> list:
@@ -73,13 +73,15 @@ class SuggestedFix(BaseModel):
 class RCA(BaseModel):
     summary: str
     root_cause: RootCause
+    legacy_confidence: bool = False
     confidence: Literal["high", "medium", "low"] = Field(
         default="low", description="computed level, never a model-stated number"
     )
 
+
     @field_validator("confidence", mode="before")
     @classmethod
-    def _legacy_float_confidence(cls, value: Any) -> Any:
+    def _legacy_float_confidence(cls, value: Any, info: ValidationInfo) -> Any:
         """Deprecated: checkpoints written before v3.1.1 stored a number.
 
         The read path maps it to the level the checklist would have produced and
@@ -87,9 +89,11 @@ class RCA(BaseModel):
         the v3.2 migration.
         """
         if isinstance(value, (int, float)) and not isinstance(value, bool):
+            # A model-stated number is never shown as High: it was never calibrated,
+            # so the read path caps it at medium and marks the RCA for recomputation.
             _warn_legacy_confidence()
-            if value >= 0.75:
-                return "high"
+            if info.data is not None:
+                info.data["legacy_confidence"] = True
             return "medium" if value >= 0.4 else "low"
         return value
     evidence_ids: list[str]

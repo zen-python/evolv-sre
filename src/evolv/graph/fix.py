@@ -28,6 +28,20 @@ class ObjRef(BaseModel):
 
 # A closed vocabulary. Free text lives in `detail`; what unlocks a conclusion is an
 # action from this list, and only for the classes it can actually fix.
+# What each action must be able to point at: an action that names no such subject is
+# the model picking the nearest enum value to unlock a conclusion.
+REQUIRED_SUBJECTS: dict[str, tuple[str, ...]] = {
+    "adjust_quota": ("ResourceQuota", "LimitRange"),
+    "add_node_capacity": ("Node", "Pod"),
+    "add_node_label_or_taint": ("Node", "Pod"),
+    "provision_storage": ("PersistentVolumeClaim", "Pod"),
+    "rotate_credential": ("Pod", "Deployment", "Secret"),
+    "fix_upstream_source": ("NetworkPolicy", "Ingress", "Deployment", "ConfigMap"),
+    "remove_finalizer": ("Pod", "Namespace"),
+    "restart_controller": ("CronJob", "Deployment", "StatefulSet"),
+    "escalate_owner": ("Deployment", "Pod", "Service"),
+}
+
 OPERATOR_ACTIONS: dict[str, tuple[str, ...]] = {
     "adjust_quota": ("quota", "limits_rejected"),
     "add_node_capacity": ("scheduling_resources", "node_pressure"),
@@ -92,7 +106,9 @@ def _action_from_rca(rca: dict) -> FixProposal | None:
     )
 
 
-def validate_proposal(proposal: FixProposal | None, evidence_ids: set[str]) -> list[str]:
+def validate_proposal(
+    proposal: FixProposal | None, evidence_ids: set[str], evidence: list[dict] | None = None
+) -> list[str]:
     """Reasons a proposal cannot carry a conclusive verdict. Empty means it can."""
     if proposal is None:
         return ["no actionable fix: conclusive needs a proposal or operator_action"]
@@ -114,6 +130,20 @@ def validate_proposal(proposal: FixProposal | None, evidence_ids: set[str]) -> l
             errors.append("an operator_action needs a target")
         if not proposal.evidence_ids:
             errors.append("an operator_action needs the evidence ids it rests on")
+        else:
+            wanted = REQUIRED_SUBJECTS.get(action, ())
+            cited = set(proposal.evidence_ids)
+            kinds = {
+                str(ref.get("kind", ""))
+                for e in evidence
+                if e["id"] in cited
+                for ref in (e.get("subjects") or [])
+            }
+            if wanted and not (kinds & set(wanted)):
+                errors.append(
+                    f"operator_action {action!r} needs evidence about one of {list(wanted)}; "
+                    f"cited evidence covers {sorted(kinds) or 'nothing'}"
+                )
         if not proposal.operator_steps:
             errors.append("operator_action needs at least one step")
         elif any(not s.strip() for s in proposal.operator_steps):
@@ -172,6 +202,14 @@ def resolve_status(
         reasons.append("budget_exhausted")
         status = _lowest(status, "inconclusive")
 
+    cited = set(rca.get("evidence_ids") or [])
+    unscoped = [e["id"] for e in evidence if e["id"] in cited and not e.get("subjects")]
+    if unscoped:
+        # A citation whose evidence names no object cannot be checked against the
+        # target, so it cannot carry a conclusion. Fail closed is tracked separately.
+        reasons.append("citation_unscoped")
+        status = _lowest(status, "likely")
+
     calls = int(rca.get("answerable_questions") or 0)
     if calls:
         if budget.get("can_loop"):
@@ -188,7 +226,7 @@ def resolve_status(
             reasons.append("no_validated_fix")
             status = _lowest(status, "likely")
         else:
-            errors = validate_proposal(fix, {e["id"] for e in evidence})
+            errors = validate_proposal(fix, {e["id"] for e in evidence}, evidence)
             if errors:
                 reasons.append("proposal_invalid")
                 rca["proposal_errors"] = errors

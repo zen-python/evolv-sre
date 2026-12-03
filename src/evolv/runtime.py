@@ -187,6 +187,22 @@ class Runtime:
     async def run_gates_runner(self, spec: SandboxSpec, workdir: Path) -> Any:
         return await run_script(spec, workdir)
 
+    def script_paths(self) -> list[str]:
+        """Broker paths this run fetched from inside the sandbox, for T2 subjects.
+
+        Read from the audit log, never from the model: a script's subjects are the
+        objects it actually asked the API about.
+        """
+        if not self.audit.path.exists():
+            return []
+        return [
+            r["path"]
+            for r in self.audit.records()
+            if r.get("run_id") == self.run_id
+            and r.get("event") == "broker.request"
+            and r.get("tool") in ("sandbox", "")
+        ]
+
     def record_runbook(self, cluster_fp: str, state: dict) -> int | None:
         """Remember a conclusive incident so the next one with this signature starts ahead."""
         from evolv.memory.runbooks import Runbook

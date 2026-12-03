@@ -225,13 +225,20 @@ class FakeRuntime:
             self.promoted_calls.append((name, args))
             self.meter.sandbox(name, 0)  # a promoted tool is a sandbox run
             self.audit.write("broker.request", run_id=self.run_id, path="/apis/netpol", tool=name)
-            result = {"exit_code": 0, "stdout": '[{"name": "default-deny"}]', "stderr": ""}
+            result = {"exit_code": 0, "stdout": '[{"name": "default-deny"}]', "stderr": "",
+                      "items": [{"kind": "NetworkPolicy",
+                                 "metadata": {"name": "default-deny", "namespace": "default"}}]}
             self.t1_evidence = evidence_id(f"{name}:{args}", result)
             return result
         self.t0_calls.append((name, args))
         self.meter.tool(name)
         self.audit.write("broker.request", run_id=self.run_id, path=f"/api/v1/{name}", tool="")
-        return {"pods": [{"name": "web-abc", "phase": "Running"}]}
+        return {"items": [{"kind": "Pod",
+                          "metadata": {"name": "web-abc", "namespace": "default"},
+                          "status": {"phase": "Running"}}]}
+
+    def script_paths(self):
+        return ["/apis/networking.k8s.io/v1/namespaces/default/networkpolicies/default-deny"]
 
     async def run_sandbox(self, code):
         self.sandbox_calls += 1
