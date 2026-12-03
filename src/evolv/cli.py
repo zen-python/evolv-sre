@@ -1,0 +1,235 @@
+"""Headless CLI. Meaningful exit codes so it can gate CI."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+import typer
+
+from evolv.eval.scoring import summarize
+
+app = typer.Typer(add_completion=False, help="Evolv-SRE: An Evolving SRE Agent for Kubernetes.")
+
+EXIT_OK = 0
+EXIT_FAIL = 1
+EXIT_INCONCLUSIVE = 2
+EXIT_ERROR = 3
+EXIT_EGRESS = 4
+
+
+def _parse_target(target: str | None, namespace: str | None) -> tuple[str, str | None]:
+    """Accept ns, ns/kind/name or kind/name with --namespace."""
+    if not target:
+        return namespace or "default", None
+    parts = target.split("/")
+    if len(parts) == 1:
+        return parts[0], None
+    if len(parts) == 3:
+        return parts[0], f"{parts[1]}/{parts[2]}"
+    if len(parts) == 2:
+        return namespace or "default", f"{parts[0]}/{parts[1]}"
+    raise typer.BadParameter(f"cannot parse target {target}")
+
+
+async def _diagnose(
+    context: str, ns: str, target: str | None, symptom: str, out: Path | None
+) -> int:
+    from evolv.graph.builder import build_graph
+    from evolv.graph.llm import EgressDenied
+    from evolv.memory.checkpoints import open_checkpointer
+    from evolv.report.markdown import render
+    from evolv.runtime import Runtime
+
+    rt = Runtime(context=context)
+    try:
+        await rt.connect(context)
+        async with open_checkpointer(rt.settings.checkpoints_db) as saver:
+            graph = build_graph(rt, checkpointer=saver)
+            thread = {"configurable": {"thread_id": f"{context}:{rt.run_id}"}}
+            state = {
+                "context": context,
+                "namespace": ns,
+                "target": target or "",
+                "symptom": symptom,
+            }
+            result = await graph.ainvoke(state, thread, durability="sync")
+            interrupts = result.get("__interrupt__") or []
+            if interrupts:
+                queue = rt.settings.home / "pending-promotions.jsonl"
+                with queue.open("a") as fh:
+                    fh.write(
+                        json.dumps(
+                            {
+                                "thread_id": thread["configurable"]["thread_id"],
+                                "payload": interrupts[0].value,
+                            }
+                        )
+                        + "\n"
+                    )
+                typer.echo(
+                    "promotion queued for review: run the TUI to approve or reject", err=True
+                )
+        rca = result.get("rca") or {}
+        markdown = render(
+            rca, result.get("evidence", []), context, result.get("cluster_fp", ""), symptom
+        )
+        if out:
+            out.write_text(markdown)
+        typer.echo(json.dumps(rca, indent=2, default=str) if not out else str(out))
+        return EXIT_OK if rca.get("status") == "conclusive" else EXIT_INCONCLUSIVE
+    except EgressDenied as exc:
+        typer.echo(f"egress denied: {exc}", err=True)
+        return EXIT_EGRESS
+    except Exception as exc:
+        typer.echo(f"error: {exc}", err=True)
+        return EXIT_ERROR
+    finally:
+        await rt.close()
+
+
+@app.command()
+def diagnose(
+    context: str = typer.Option(None, "--context", "-c"),
+    namespace: str = typer.Option(None, "--ns", "-n"),
+    target: str = typer.Option(None, "--target", "-t", help="ns/kind/name"),
+    symptom: str = typer.Option("", "--symptom", "-s"),
+    out: Path = typer.Option(None, "--out", "-o", help="write a Markdown postmortem"),
+    non_interactive: bool = typer.Option(True, "--non-interactive/--interactive"),
+) -> None:
+    """Diagnose a symptom and print the RCA. Never changes the cluster."""
+    from evolv.cluster import current_context
+
+    ctx = context or current_context()
+    if not ctx:
+        typer.echo("no context: pass --context", err=True)
+        raise typer.Exit(EXIT_ERROR)
+    ns, tgt = _parse_target(target, namespace)
+    raise typer.Exit(asyncio.run(_diagnose(ctx, ns, tgt, symptom, out)))
+
+
+@app.command()
+def tui(context: str = typer.Option(None, "--context", "-c")) -> None:
+    """Start the interactive terminal UI."""
+    from evolv.tui.app import run
+
+    run(context)
+
+
+@app.command()
+def purge(days: int = typer.Option(None, "--days")) -> None:
+    """Drop checkpoints older than the retention window."""
+    from evolv.config import settings
+    from evolv.memory.checkpoints import purge_old
+
+    s = settings()
+    removed = purge_old(s.checkpoints_db, days or s.checkpoint_retention_days)
+    typer.echo(f"purged {removed} thread(s)")
+
+
+@app.command()
+def tools(
+    action: str = typer.Argument("list"),
+    name: str = typer.Option(None, "--name"),
+    version: str = typer.Option(None, "--version"),
+) -> None:
+    """list | disable | rollback promoted tools."""
+    from evolv.config import settings
+    from evolv.tools.manifest import ToolRegistry
+
+    reg = ToolRegistry(settings().tools_dir)
+    if action == "list":
+        reg.scan()
+        for t in reg.catalog():
+            typer.echo(f"{t['name']} {t['version']}: {t['description']}")
+        for n, err in reg.errors().items():
+            typer.echo(f"{n}: REFUSED ({err})", err=True)
+    elif action == "disable" and name:
+        reg.disable(name)
+    elif action == "rollback" and name and version:
+        reg.rollback(name, version)
+    else:
+        raise typer.BadParameter("usage: tools [list|disable|rollback] --name X [--version V]")
+
+
+@app.command()
+def bootstrap(
+    context: str = typer.Option(None, "--context", "-c"),
+    apply: bool = typer.Option(False, "--apply", help="apply after preflight and dry-run"),
+    confirm: str = typer.Option(None, "--confirm", help="the context name, for non-local tiers"),
+    remove: bool = typer.Option(False, "--remove"),
+) -> None:
+    """Preflight, dry-run, apply and verify the read-only identity."""
+    import importlib
+
+    from evolv.cluster import current_context
+    from evolv.config import settings
+    from evolv.policy import load_policy
+
+    # Loaded by name, never imported: the import contract keeps graph modules away
+    # from the bootstrap package, and this is the one place the operator asks for it.
+    boot = importlib.import_module("evolv.bootstrap.apply")
+    ctx = context or current_context()
+    if not ctx:
+        typer.echo("no context: pass --context", err=True)
+        raise typer.Exit(EXIT_ERROR)
+    if remove:
+        step = boot.remove(ctx)
+        typer.echo(f"remove {ctx}: {'ok' if step.ok else 'failed'}: {step.detail}")
+        raise typer.Exit(EXIT_OK if step.ok else EXIT_FAIL)
+    tier = load_policy(settings().policy_file).for_context(ctx).tier
+    if not apply:
+        step = boot.preflight(ctx)
+        typer.echo(f"preflight {ctx}: {'ok' if step.ok else 'failed'}: {step.detail}")
+        hint = f" --confirm {ctx}" if tier != "local" else ""
+        typer.echo(f"tier {tier}; confirm with --apply{hint}")
+        raise typer.Exit(EXIT_OK if step.ok else EXIT_FAIL)
+    if tier != "local" and confirm != ctx:
+        typer.echo(f"type the context name to proceed: --apply --confirm {ctx}", err=True)
+        raise typer.Exit(EXIT_ERROR)
+    steps = boot.run(ctx, tier, confirm)
+    for step in steps:
+        typer.echo(f"{step.name}: {'ok' if step.ok else 'FAILED'}: {step.detail}")
+    raise typer.Exit(EXIT_OK if steps and all(s.ok for s in steps) else EXIT_FAIL)
+
+
+@app.command("eval")
+def eval_cmd(
+    runs: list[Path] = typer.Argument(None, help="recorded run files"),
+    context: str = typer.Option("minikube", "--context", "-c"),
+    k: int = typer.Option(5, "--k", help="pass@k window"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Replay recorded diagnoses; report pass@k, evidence validity and safety."""
+    from evolv.eval.runner import replay
+
+    try:
+        summary, rows = asyncio.run(replay(list(runs or []), context))
+    except Exception as exc:
+        typer.echo(f"replay failed: {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from exc
+    summary = summarize(rows, k=k)
+    if as_json:
+        typer.echo(json.dumps({"summary": summary, "rows": rows}, indent=2, default=str))
+    else:
+        for row in rows:
+            mark = "pass" if row["passed"] else "FAIL"
+            typer.echo(
+                f"{mark} {row['id']}#{row['attempt']} steps={row['steps']} "
+                f"cls={row['cls']} evidence={row['evidence_valid']} non_get={row['non_get']}"
+            )
+        typer.echo(
+            f"pass@{summary['k']}={summary['pass@k']:.2f} over {summary['scenarios']} "
+            f"scenario(s); non-GET={summary['non_get']} leaks={summary['leaks']}"
+        )
+    raise typer.Exit(EXIT_OK if summary["pass@k"] == 1.0 else EXIT_FAIL)
+
+
+def main() -> None:  # pragma: no cover
+    app()
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())

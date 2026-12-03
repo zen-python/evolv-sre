@@ -1,0 +1,22 @@
+stateDiagram-v2
+    [*] --> intake
+    intake --> triage_and_plan
+    triage_and_plan --> execute_tools: next_calls
+    triage_and_plan --> synthesize_and_sandbox: capability gap
+    triage_and_plan --> report: budget spent
+    execute_tools --> synthesize_and_sandbox: gap remains
+    execute_tools --> validate_findings: enough evidence
+    execute_tools --> report: budget spent
+    synthesize_and_sandbox --> synthesize_and_sandbox: repair script
+    synthesize_and_sandbox --> validate_findings: evidence gathered
+    synthesize_and_sandbox --> report: give up
+    validate_findings --> reflect: conclusive
+    validate_findings --> triage_and_plan: need more evidence
+    validate_findings --> report: exhausted
+    reflect --> review_promotion: promotion proposed
+    reflect --> report
+    review_promotion --> commit_promoted_tool: approved
+    review_promotion --> review_promotion: edit
+    review_promotion --> report: rejected
+    commit_promoted_tool --> report
+    report --> [*]

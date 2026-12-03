@@ -1,0 +1,13 @@
+flowchart LR
+    I["Incident solved"] --> D["reflect:<br/>draft runbook<br/>name a candidate"]
+    D --> S["synthesize:<br/>write script"]
+    S --> L{"AST lint<br/>+ gates"}
+    L -->|fail| S
+    L -->|pass| R["review_promotion<br/>INTERRUPT"]
+    R -->|operator edits| R
+    R -->|operator rejects| X["report"]
+    R -->|operator approves| C["commit_promoted_tool<br/>hash-pinned manifest"]
+    C --> REG[("Tool registry")]
+    REG --> N["Next incident:<br/>tool used directly"]
+    N -->|script edited| F["hash mismatch<br/>refused"]
+    F --> RB["rollback to prior version"]

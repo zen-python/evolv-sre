@@ -1,0 +1,21 @@
+flowchart TB
+    subgraph dev["Developer laptop / CI runner"]
+        BIN["esre (uv or pipx)"]
+        KC["kubeconfig<br/>context + CA + client cert"]
+        ST[("~/.evolv")]
+    end
+    subgraph lab["Local lab"]
+        MK["Minikube profile agent-lab<br/>Calico CNI"]
+    end
+    subgraph prod["Production cluster"]
+        RB["RBAC: evolv-reader<br/>no Secrets, no writes"]
+        SA["SA evolv-sa"]
+    end
+    M["Model endpoint<br/>hosted or self-hosted"]
+
+    BIN --> KC
+    BIN <--> ST
+    BIN -->|GET| MK
+    BIN -->|GET| RB
+    RB --> SA
+    BIN -->|redacted prompts| M

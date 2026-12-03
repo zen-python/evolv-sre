@@ -1,0 +1,211 @@
+import json
+
+import pytest
+from langgraph.checkpoint.memory import InMemorySaver
+
+from evolv.graph.evidence import evidence_id
+from evolv.memory.runbooks import SqliteRunbookStore
+from evolv.runtime import _extract_json
+from evolv.sandbox.runner import SandboxResult
+from evolv.security.audit import AuditLog
+from evolv.tools.manifest import ToolRegistry
+
+DEFAULT = ""
+
+
+@pytest.fixture()
+def agent_home(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    monkeypatch.setenv("EVOLV_HOME", str(home))
+    from evolv import config
+
+    config.reset_settings()
+    yield home
+    config.reset_settings()
+
+
+class FakeLLM:
+    """Replays responses per prompt; the "" key answers anything unclaimed."""
+
+    def __init__(self, responses: dict[str, list[dict]] | None = None) -> None:
+        self.responses: dict[str, list[dict]] = {}
+        self.calls: list[str] = []
+        if responses:
+            self.set(responses)
+
+    def set(self, responses: dict[str, list[dict]]) -> None:
+        self.responses = {k: list(v) for k, v in responses.items()}
+
+    async def ainvoke(self, messages):
+        prompt = messages[-1].content
+        self.calls.append(prompt)
+        for key in sorted((k for k in self.responses if k and k in prompt),
+                          key=len, reverse=True):
+            if self.responses[key]:
+                return _Msg(_as_json(self.responses[key].pop(0)))
+        if self.responses.get(DEFAULT):
+            return _Msg(_as_json(self.responses[DEFAULT].pop(0)))
+        raise AssertionError(f"no scripted response for prompt: {prompt[:200]}")
+
+
+def _as_json(item):
+    """A dict is serialized; a callable is asked for one at replay time."""
+    if callable(item):
+        item = item()
+    return item if isinstance(item, str) else json.dumps(item)
+
+
+class _Msg:
+    def __init__(self, content: str) -> None:
+        self.content = content
+
+
+@pytest.fixture()
+def fake_llm():
+    return FakeLLM
+
+
+# ---- a whole fake cluster, shared by the graph and TUI tests ----------------
+
+SCRIPT_EID = evidence_id("script:list_network_policies", {"stdout": '[{"name": "default-deny"}]'})
+
+NETPOL_SCRIPT = """\
+import json
+import k8s_ro
+items = k8s_ro.list("/apis/networking.k8s.io/v1/namespaces/%s/networkpolicies" % NS)
+print(json.dumps([{"name": i["metadata"]["name"]} for i in items.get("items", [])]))
+"""
+
+RCA = {
+    "summary": "Default-deny NetworkPolicy blocks web-abc traffic",
+    "root_cause": {"cls": "network_policy", "resource": "networkpolicies/default-deny",
+                   "detail": "default-deny selects web-abc and has no allow rule"},
+    "confidence": 0.86,
+    "evidence_ids": ["{script_eid}"],
+    "suggested_fix": {"description": "add an allow rule for port 8080",
+                      "patch_diff": "--- a\n+++ b\n",
+                      "dry_run_command": "kubectl apply --dry-run=server -f p.yaml"},
+    "verification_steps": ["curl the service"],
+    "rollback_note": "delete the policy",
+}
+
+SCRIPT_RESPONSE = {
+    "name": "list_network_policies",
+    "description": "List NetworkPolicies in a namespace",
+    "params": {"namespace": {"type": "string", "required": True}},
+    "api_calls": ["GET /apis/networking.k8s.io/v1/namespaces/{ns}/networkpolicies"],
+    "code": NETPOL_SCRIPT,
+}
+
+
+def plan_with_gap():
+    return {"hypotheses": [{"statement": "network policy blocks traffic",
+                            "falsifying_check": "list policies in the namespace"}],
+            "next_calls": [{"tier": "T0", "tool": "pods_list", "args": {"namespace": "default"}}],
+            "capability_gap": "NetworkPolicy objects and their selectors"}
+
+
+def promotion_llm():
+    """A model script that drives one run to the promotion interrupt."""
+    return FakeLLM({
+        "Return only a JSON object:\n{\"hypotheses\"": [plan_with_gap()],
+        "Write a single Python script": [SCRIPT_RESPONSE],
+        "Return JSON only, matching this schema": [RCA],
+        "": [RCA] * 10,
+    })
+
+
+class FakeRuntime:
+    """Stands in for Runtime: no cluster, no network, scripted model."""
+
+    def __init__(self, tmp_path, llm):
+        self.context = "minikube"
+        self.run_id = "run1"
+        self.approver = "alice"
+        self.model = "fake-model"
+        self.max_tool_calls = 40
+        self.llm = llm
+        self.registry = ToolRegistry(tmp_path / "tools")
+        self.runbooks = SqliteRunbookStore(tmp_path / "runbooks.db")
+        self.audit = AuditLog(tmp_path / "audit.jsonl")
+        self.broker = _Broker()
+        self.checkpointer = InMemorySaver()
+        self.promoted_calls = []
+        self.t0_calls = []
+        self.sandbox_calls = 0
+
+        class _Policy:
+            def for_context(self, _):
+                from evolv.policy import ClusterPolicy
+
+                return ClusterPolicy(tier="local", llm_egress="allow", max_steps=12,
+                                     max_tokens=150000, wall_clock_s=600)
+
+        self.policy = _Policy()
+
+    async def connect(self, context):
+        self.context = context
+
+    async def close(self):
+        self.runbooks.close()
+
+    async def fingerprint(self, context):
+        return "fp-minikube"
+
+    async def fetch(self, path):
+        return {"items": [{"metadata": {"name": "web-abc"},
+                           "status": {"phase": "Running", "containerStatuses": [
+                               {"name": "web", "ready": True, "restartCount": 0,
+                                "state": {"running": {}}}]}}]}
+
+    async def catalog(self):
+        return {"t0": [{"name": "pods_list", "description": "list pods"}],
+                "t1": self.registry.catalog()}
+
+    async def call_tool(self, tier, name, args):
+        if tier == "T1":
+            self.promoted_calls.append((name, args))
+            result = {"exit_code": 0, "stdout": '[{"name": "default-deny"}]', "stderr": ""}
+            self.t1_evidence = evidence_id(f"{name}:{args}", result)
+            return result
+        self.t0_calls.append((name, args))
+        return {"pods": [{"name": "web-abc", "phase": "Running"}]}
+
+    async def run_sandbox(self, code):
+        self.sandbox_calls += 1
+        return SandboxResult(exit_code=0, stdout='[{"name": "default-deny"}]', stderr="",
+                             isolation="bwrap")
+
+    async def run_gates_runner(self, spec, workdir):
+        return SandboxResult(exit_code=0, stdout="ok", stderr="")
+
+    async def llm_json(self, prompt, state, key=""):
+        budget = dict(state.get("budget") or {})
+        budget["tokens"] = budget.get("tokens", 0) + 100
+        state["budget"] = budget
+        msg = await self.llm.ainvoke([type("M", (), {"content": prompt})()])
+        out = _extract_json(msg.content)
+        out["evidence_ids"] = [
+            i.format(script_eid=SCRIPT_EID) if isinstance(i, str) else i
+            for i in out.get("evidence_ids") or []
+        ]
+        return out
+
+    def record_runbook(self, cluster_fp, state):
+        from evolv.memory.runbooks import Runbook
+
+        rca = state.get("rca") or {}
+        if rca.get("status") != "conclusive" or not state.get("signature"):
+            return None
+        return self.runbooks.upsert(Runbook(
+            cluster_fp=cluster_fp,
+            signature=state["signature"],
+            symptom=state.get("symptom", ""),
+            root_cause_class=(rca.get("root_cause") or {}).get("cls", ""),
+            evidence_summary=(rca.get("summary") or "")[:2000],
+        ))
+
+
+class _Broker:
+    def register_tool(self, name, calls):
+        pass

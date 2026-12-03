@@ -1,0 +1,24 @@
+sequenceDiagram
+    autonumber
+    participant G as Graph node
+    participant S as Sandbox script
+    participant B as API broker
+    participant T as TokenSource
+    participant K as Kubernetes API
+    participant A as Audit log
+
+    G->>B: GET /api/v1/namespaces/ns/pods (capability token)
+    B->>B: method is GET? allowlisted path? rate ok?
+    alt denied
+        B->>A: broker.denied
+        B-->>G: 403
+    else allowed
+        B->>T: get token
+        T->>K: TokenRequest for evolv-sa
+        K-->>T: token (in memory only)
+        B->>K: GET with bearer token
+        K-->>B: JSON (capped size)
+        B->>A: broker.request GET status
+        B-->>G: 200 JSON
+    end
+    Note over S,B: Sandboxed scripts reach the broker the same way,<br/>with no credentials of their own.

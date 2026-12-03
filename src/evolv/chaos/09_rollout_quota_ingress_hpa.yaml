@@ -1,0 +1,156 @@
+# 09 Rollout stuck: the image tag does not exist, so the new ReplicaSet never
+# becomes available and the Deployment reports ProgressDeadlineExceeded.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-chaos-09
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: agent-chaos-09
+spec:
+  replicas: 1
+  progressDeadlineSeconds: 30
+  selector:
+    matchLabels: {app: api}
+  template:
+    metadata:
+      labels: {app: api}
+    spec:
+      containers:
+        - name: api
+          image: busybox:1.36.1-broken-tag
+          command: ["sh", "-c", "sleep 3600"]
+---
+# 10 ResourceQuota: two replicas request 300m each against a 500m quota, so the
+# second pod is never created and the ReplicaSet is short of its desired count.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-chaos-10
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: compute
+  namespace: agent-chaos-10
+spec:
+  hard:
+    requests.cpu: "500m"
+    requests.memory: 1Gi
+    pods: "10"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: agent-chaos-10
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: web}
+  template:
+    metadata:
+      labels: {app: web}
+    spec:
+      containers:
+        - name: web
+          image: busybox:1.36.1
+          command: ["sh", "-c", "sleep 3600"]
+          resources:
+            requests: {cpu: 300m, memory: 128Mi}
+---
+# 11 Ingress backend port: the service exposes 80 but the rule names 8080.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-chaos-11
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: agent-chaos-11
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: web}
+  template:
+    metadata:
+      labels: {app: web}
+    spec:
+      containers:
+        - name: web
+          image: busybox:1.36.1
+          command: ["sh", "-c", "while true; do echo ok | nc -l -p 80; done"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: agent-chaos-11
+spec:
+  selector: {app: web}
+  ports:
+    - {port: 80, targetPort: 80}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+  namespace: agent-chaos-11
+spec:
+  rules:
+    - host: web.agent-chaos.example
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port: {number: 8080}
+---
+# 12 HPA cannot compute metrics: without metrics-server every sample reads
+# <unknown> and the HPA reports FailedGetResourceMetric.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-chaos-12
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: agent-chaos-12
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: web}
+  template:
+    metadata:
+      labels: {app: web}
+    spec:
+      containers:
+        - name: web
+          image: busybox:1.36.1
+          command: ["sh", "-c", "sleep 3600"]
+          resources:
+            requests: {cpu: 100m}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: web
+  namespace: agent-chaos-12
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: web}
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 50}

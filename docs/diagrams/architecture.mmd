@@ -1,0 +1,38 @@
+flowchart TB
+    subgraph operator["Operator's machine"]
+        direction TB
+        TUI["esre tui<br/>interactive console"]
+        CLI["esre diagnose<br/>headless, CI"]
+        subgraph agent["Agent process"]
+            direction LR
+            G["LangGraph state machine<br/>intake → plan → execute →<br/>synthesize → validate → reflect → report"]
+            RED["redaction"]
+            MEM[("~/.evolv<br/>checkpoints · runbooks<br/>tools · audit")]
+            SB["sandbox<br/>bwrap / rootless container"]
+        end
+        BR["API broker<br/>GET only · allowlist<br/>rate limit · capability token"]
+        TS["TokenSource<br/>TokenRequest → evolv-sa"]
+    end
+
+    subgraph cluster["Kubernetes cluster"]
+        API[("API server")]
+        SA["ServiceAccount evolv-sa<br/>ClusterRole evolv-reader"]
+    end
+
+    MODEL["Model provider<br/>(egress policy)"]
+
+    TUI --> G
+    CLI --> G
+    G --> RED
+    RED --> MODEL
+    G <--> MEM
+    G --> SB
+    SB -->|capability token| BR
+    G --> BR
+    BR --> TS
+    TS -->|mint short-lived token| API
+    BR -->|GET| API
+    SA -.binds.-> API
+
+    classDef boundary fill:#fff3cd,stroke:#b8860b,color:#000
+    class BR,TS,SB boundary

@@ -1,0 +1,220 @@
+"""Wires the graph's dependencies: broker, MCP, registry, sandbox, LLM, memory."""
+
+from __future__ import annotations
+
+import json
+import os
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from evolv.broker.server import Broker, BrokerConfig, make_broker
+from evolv.broker.token import TokenSource
+from evolv.cluster import ca_for, client_cert_for, get_context, load_kubeconfig
+from evolv.config import Settings, settings
+from evolv.graph.llm import chat_model, check_egress, token_count
+from evolv.graph.prompts.system import SYSTEM_PROMPT
+from evolv.memory.runbooks import SqliteRunbookStore
+from evolv.policy import Policy, load_policy
+from evolv.sandbox.runner import SandboxSpec, run_script
+from evolv.security.audit import AuditLog
+from evolv.tools.manifest import ToolRegistry
+from evolv.tools.mcp_client import BaselineTools, McpServerConfig, McpUnavailable
+
+
+@dataclass
+class Runtime:
+    context: str
+    settings: Settings = field(default_factory=settings)
+    run_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    policy: Policy = field(init=False)
+    audit: AuditLog = field(init=False)
+    registry: ToolRegistry = field(init=False)
+    runbooks: SqliteRunbookStore = field(init=False)
+    broker: Broker | None = None
+    broker_addr: str = ""
+    mcp: BaselineTools | None = None
+    model: str = ""
+    approver: str = "operator"
+    max_tool_calls: int = 40
+    _http: httpx.AsyncClient | None = None
+    _llm: Any = None
+    # The graph's checkpointer. None means the hardened sqlite file under home;
+    # tests and embedders substitute an in-memory saver.
+    checkpointer: Any = None
+
+    def __post_init__(self) -> None:
+        s = self.settings
+        s.ensure_dirs()
+        self.policy = load_policy(s.policy_file)
+        self.audit = AuditLog(s.audit_log)
+        self.registry = ToolRegistry(s.tools_dir)
+        self.runbooks = SqliteRunbookStore(s.runbooks_db)
+        self.model = s.model
+        self.max_tool_calls = s.max_tool_calls
+
+    # ---- cluster identity ------------------------------------------------
+    async def fingerprint(self, context: str) -> str:
+        from evolv.cluster import fingerprint
+
+        cfg = load_kubeconfig()
+        info = get_context(context, cfg)
+        if info is None:
+            raise RuntimeError(f"unknown context {context}")
+        if self.broker is None:
+            await self.connect(context)
+        data = await self.fetch("/api/v1/namespaces/kube-system")
+        uid = (data.get("metadata") or {}).get("uid", "")
+        return fingerprint(uid, info.server)
+
+    async def connect(self, context: str) -> None:
+        """Build broker and MCP for a context. Never touches current-context."""
+        s = self.settings
+        cfg = load_kubeconfig()
+        info = get_context(context, cfg)
+        if info is None:
+            raise RuntimeError(f"unknown context {context}")
+        pol = self.policy.for_context(context)
+        if self._http is None:
+            self._http = httpx.AsyncClient(
+                timeout=20.0, verify=ca_for(context), cert=client_cert_for(context)
+            )
+        tokens = TokenSource(self._http, info.server, "evolv", "evolv-sa")
+        bcfg = BrokerConfig(
+            server=info.server,
+            socket_path=s.home / "broker.sock",
+            extra_groups=pol.extra_api_groups,
+            read_configmaps=pol.read_configmaps,
+            verify=ca_for(context),
+        )
+        self.broker = make_broker(bcfg, tokens, self.audit, self.run_id)
+        for manifest, _ in self.registry.scan().values():
+            self.broker.register_tool(manifest.name, manifest.api_calls)
+        self.broker_addr = await self.broker.start()
+        if os.environ.get("EVOLV_MCP_COMMAND"):
+            self.mcp = BaselineTools(
+                McpServerConfig(
+                    command=os.environ["EVOLV_MCP_COMMAND"],
+                    args=os.environ.get("EVOLV_MCP_ARGS", "").split(),
+                    allowed_contexts=[context],
+                )
+            )
+
+    async def close(self) -> None:
+        if self.broker is not None:
+            await self.broker.stop()
+        if self._http is not None:
+            await self._http.aclose()
+        self.runbooks.close()
+
+    # ---- data access -----------------------------------------------------
+    async def fetch(self, path: str) -> dict:
+        """Broker GET, used by triage and by tools that need raw objects."""
+        if self.broker is None:
+            raise RuntimeError("broker not connected")
+        status, _, body = await self.broker.handle("GET", path, {}, b"")
+        if status >= 300:
+            raise RuntimeError(f"broker {status}: {body[:200]!r}")
+        return json.loads(body or b"{}")
+
+    async def catalog(self) -> dict[str, list[dict]]:
+        t1 = self.registry.catalog()
+        t0: list[dict] = []
+        if self.mcp is not None:
+            try:
+                await self.mcp.connect()
+                t0 = self.mcp.catalog()
+            except McpUnavailable as exc:
+                self.audit.write("mcp.unavailable", run_id=self.run_id, error=str(exc))
+        return {"t0": t0, "t1": t1}
+
+    async def call_tool(self, tier: str, name: str, args: dict) -> Any:
+        if tier == "T1":
+            return await self.run_promoted(name, args)
+        if self.mcp is None:
+            raise McpUnavailable("no baseline tools")
+        return await self.mcp.call(name, args)
+
+    async def run_promoted(self, name: str, args: dict) -> Any:
+        entry = self.registry.get(name)
+        if entry is None:
+            raise RuntimeError(f"tool {name} is not registered or failed hash verification")
+        manifest, script = entry
+        missing = [k for k, p in manifest.params.items() if p.required and k not in args]
+        if missing:
+            raise RuntimeError(f"missing required params: {missing}")
+        import tempfile
+
+        with tempfile.TemporaryDirectory(prefix="evolv-t1-") as td:
+            Path(td, "run.py").write_text(script.read_text())
+            Path(td, "args.json").write_text(json.dumps(args))
+            spec = SandboxSpec(
+                script=script.read_text(),
+                broker_addr=self.broker_addr,
+                wall_clock_s=self.settings.sandbox_wall_clock_s,
+            )
+            result = await run_script(spec, Path(td))
+        return {"exit_code": result.exit_code, "stdout": result.stdout, "stderr": result.stderr}
+
+    async def run_sandbox(self, code: str) -> Any:
+        import tempfile
+
+        with tempfile.TemporaryDirectory(prefix="evolv-t2-") as td:
+            Path(td, "run.py").write_text(code)
+            spec = SandboxSpec(
+                script=code,
+                broker_addr=self.broker_addr,
+                wall_clock_s=self.settings.sandbox_wall_clock_s,
+            )
+            return await run_script(spec, Path(td))
+
+    async def run_gates_runner(self, spec: SandboxSpec, workdir: Path) -> Any:
+        return await run_script(spec, workdir)
+
+    def record_runbook(self, cluster_fp: str, state: dict) -> int | None:
+        """Remember a conclusive incident so the next one with this signature starts ahead."""
+        from evolv.memory.runbooks import Runbook
+
+        rca = state.get("rca") or {}
+        if rca.get("status") != "conclusive" or not state.get("signature"):
+            return None
+        return self.runbooks.upsert(
+            Runbook(
+                cluster_fp=cluster_fp,
+                signature=state["signature"],
+                symptom=state.get("symptom", ""),
+                root_cause_class=(rca.get("root_cause") or {}).get("cls", ""),
+                evidence_summary=(rca.get("summary") or "")[:2000],
+                tools_used=list(rca.get("tools_used") or []),
+            )
+        )
+
+    # ---- model -----------------------------------------------------------
+    async def llm_json(self, prompt: str, state: dict, key: str = "") -> dict:
+        pol = self.policy.for_context(state.get("context") or self.context)
+        check_egress(pol.llm_egress)
+        if self._llm is None:
+            self._llm = chat_model()
+        from langchain_core.messages import HumanMessage, SystemMessage
+
+        messages = [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)]
+        resp = await self._llm.ainvoke(messages)
+        budget = dict(state.get("budget") or {})
+        budget["tokens"] = budget.get("tokens", 0) + token_count(messages) + token_count([resp])
+        state["budget"] = budget
+        text = resp.content if isinstance(resp.content, str) else str(resp.content)
+        return _extract_json(text)
+
+
+def _extract_json(text: str) -> dict:
+    text = text.strip()
+    if text.startswith("```"):
+        text = text.split("```")[1]
+        text = text.removeprefix("json").strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end < 0:
+        raise ValueError(f"model returned no JSON object: {text[:200]}")
+    return json.loads(text[start : end + 1])

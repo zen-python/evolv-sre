@@ -1,0 +1,120 @@
+# 01 ImagePullBackOff: the tag does not exist, so the kubelet retries the pull.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-chaos-01
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: agent-chaos-01
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: api}
+  template:
+    metadata:
+      labels: {app: api}
+    spec:
+      containers:
+        - name: api
+          image: busybox:1.36.1-does-not-exist
+          command: ["sh", "-c", "sleep 3600"]
+---
+# 02 OOMKilled: the limit fits the runtime's footprint but not the hog, so the
+# container starts and is then killed; a 16Mi limit would fail at creation instead.
+# `stress` keeps its pages resident (busybox builtins reuse their buffer and a
+# page-cache read never counts), so the cgroup kills it for real.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-chaos-02
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hog
+  namespace: agent-chaos-02
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: hog}
+  template:
+    metadata:
+      labels: {app: hog}
+    spec:
+      containers:
+        - name: hog
+          image: polinux/stress
+          command: ["stress"]
+          args: ["--vm", "1", "--vm-bytes", "150M", "--vm-hang", "1"]
+          resources:
+            requests: {memory: 32Mi}
+            limits: {memory: 64Mi}
+---
+# 03 Pending: no node carries this label, so the pod is never scheduled.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-chaos-03
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: batch
+  namespace: agent-chaos-03
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: batch}
+  template:
+    metadata:
+      labels: {app: batch}
+    spec:
+      nodeSelector:
+        agent-chaos.example/gpu: "true"
+      containers:
+        - name: batch
+          image: busybox:1.36.1
+          command: ["sh", "-c", "sleep 3600"]
+---
+# 04 Pending: the claim names a StorageClass that does not exist, so it never binds.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-chaos-04
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data
+  namespace: agent-chaos-04
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: agent-chaos-missing-sc
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: db
+  namespace: agent-chaos-04
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: db}
+  template:
+    metadata:
+      labels: {app: db}
+    spec:
+      containers:
+        - name: db
+          image: busybox:1.36.1
+          command: ["sh", "-c", "sleep 3600"]
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: data}

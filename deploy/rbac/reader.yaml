@@ -1,0 +1,44 @@
+# Read-only identity for the agent. Secrets are excluded by design.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: evolv
+  labels: {app.kubernetes.io/name: evolv}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: evolv-sa
+  namespace: evolv
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: evolv-reader
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, services, endpoints, events, namespaces, nodes,
+                persistentvolumeclaims, persistentvolumes, resourcequotas,
+                limitranges, serviceaccounts, configmaps]
+    verbs: [get, list]
+  - apiGroups: [apps, batch, autoscaling, policy, networking.k8s.io, events.k8s.io,
+                discovery.k8s.io, storage.k8s.io, metrics.k8s.io]
+    resources: ["*"]
+    verbs: [get, list]
+  - apiGroups: [apiextensions.k8s.io]
+    resources: [customresourcedefinitions]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: evolv-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: evolv-reader
+subjects:
+  - kind: ServiceAccount
+    name: evolv-sa
+    namespace: evolv

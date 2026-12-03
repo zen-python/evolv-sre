@@ -1,0 +1,135 @@
+"""Graph state. Only redacted data enters it."""
+
+from __future__ import annotations
+
+import time
+from typing import Annotated, Any, Literal, TypedDict
+
+from pydantic import BaseModel, Field
+
+
+def add_evidence(left: list, right: list) -> list:
+    """Append-only reducer; ids are unique so parallel branches never collide."""
+    seen = {e["id"] for e in left}
+    return left + [e for e in right if e["id"] not in seen]
+
+
+def add_scripts(left: list, right: list) -> list:
+    return left + right
+
+
+def add_count(left: int, right: int) -> int:
+    return (left or 0) + (right or 0)
+
+
+class Evidence(TypedDict):
+    id: str
+    source: str
+    tool_call_id: str
+    excerpt: str
+
+
+class Hypothesis(BaseModel):
+    statement: str
+    falsifying_check: str
+    status: Literal["open", "supported", "refuted"] = "open"
+
+
+class RootCause(BaseModel):
+    cls: str = Field(description="failure class, e.g. image_pull, crash_oom, scheduling")
+    resource: str
+    detail: str
+
+
+class SuggestedFix(BaseModel):
+    description: str
+    patch_diff: str = ""
+    dry_run_command: str = ""
+
+
+class RCA(BaseModel):
+    summary: str
+    root_cause: RootCause
+    confidence: float = Field(ge=0.0, le=1.0)
+    evidence_ids: list[str]
+    ruled_out: list[str] = Field(default_factory=list)
+    blast_radius: str = ""
+    suggested_fix: SuggestedFix
+    verification_steps: list[str] = Field(default_factory=list)
+    rollback_note: str = ""
+    follow_ups: list[str] = Field(default_factory=list)
+    tools_used: list[str] = Field(default_factory=list)
+    cost: dict[str, Any] = Field(default_factory=dict)
+    status: Literal["conclusive", "inconclusive"] = "conclusive"
+
+
+class Budget(TypedDict):
+    steps: int
+    steps_limit: int
+    tool_calls: int
+    tool_calls_limit: int
+    tokens: int
+    tokens_limit: int
+    started_at: float
+    wall_clock_s: int
+
+
+def new_budget(
+    max_steps: int = 12,
+    max_tool_calls: int = 40,
+    max_tokens: int = 150_000,
+    wall_clock_s: int = 600,
+) -> Budget:
+    return Budget(
+        steps=0,
+        steps_limit=max_steps,
+        tool_calls=0,
+        tool_calls_limit=max_tool_calls,
+        tokens=0,
+        tokens_limit=max_tokens,
+        started_at=time.time(),
+        wall_clock_s=wall_clock_s,
+    )
+
+
+def budget_exhausted(b: Budget) -> str | None:
+    if b["steps"] >= b["steps_limit"]:
+        return "steps"
+    if b["tool_calls"] >= b["tool_calls_limit"]:
+        return "tool_calls"
+    if b["tokens"] >= b["tokens_limit"]:
+        return "tokens"
+    if time.time() - b["started_at"] >= b["wall_clock_s"]:
+        return "wall_clock"
+    return None
+
+
+class AgentState(TypedDict, total=False):
+    cluster_fp: str
+    context: str
+    tier: str
+    symptom: str
+    namespace: str
+    target: str
+    hypotheses: list[dict]
+    evidence: Annotated[list[Evidence], add_evidence]
+    ephemeral_scripts: Annotated[list[dict], add_scripts]
+    public_scripts: Annotated[list[dict], add_scripts]
+    steps: Annotated[int, add_count]
+    tool_catalog: list[dict]
+    retrieved_runbooks: list[dict]
+    proposed_tool: dict | None
+    promotion_gates: dict | None
+    review_decision: dict | None
+    rca: dict | None
+    budget: Budget
+    repair_attempts: int
+    validation_errors: list[str]
+    triage: dict | None
+    signature: str
+    next_calls: list[dict]
+    capability_gap: str
+    tool_output_chars: int
+    seen_calls: list[str]
+    inconclusive_reason: str | None
+    notes: list[str]

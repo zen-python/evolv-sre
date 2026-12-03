@@ -1,0 +1,16 @@
+# Narrow bootstrap identity (Z0): apply the agent RBAC and mint its tokens only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: evolv-bootstrap
+rules:
+  - apiGroups: [""]
+    resources: [namespaces, serviceaccounts]
+    verbs: [get, create, patch]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles, clusterrolebindings]
+    verbs: [get, create, patch]
+  - apiGroups: [""]
+    resources: [serviceaccounts/token]
+    resourceNames: [evolv-sa]
+    verbs: [create]
