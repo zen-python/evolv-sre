@@ -13,6 +13,15 @@ Tier = Literal["local", "nonprod", "prod"]
 Egress = Literal["allow", "local_only"]
 
 
+def allows_mutation(tier: str) -> bool:
+    """Only a local cluster may carry the mutation-heavy helpers (the chaos lab).
+
+    The tier is the operator's promise about who else uses this cluster; a lab
+    fixture deletes namespaces, so it never runs anywhere but on tier local.
+    """
+    return tier == "local"
+
+
 @dataclass(frozen=True)
 class ClusterPolicy:
     tier: Tier = "nonprod"

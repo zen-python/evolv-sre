@@ -155,6 +155,7 @@ Scenario list, gotchas (a real allocator for OOM, Calico for NetworkPolicy) and 
 | --- | --- |
 | [docs/getting-started.md](docs/getting-started.md) | Install, configure, first diagnosis, troubleshooting |
 | [docs/architecture.md](docs/architecture.md) | Components, state machine, request path, memory, evaluation |
+| [docs/stack.md](docs/stack.md) | Pinned stack, layering diagram, and why MCP is not the core |
 | [docs/deployment.md](docs/deployment.md) | Minikube, kind, EKS/GKE/AKS, policy, CI, air-gapped, upgrade |
 | [docs/cli.md](docs/cli.md) | Every command, flag, slash command and environment variable |
 | [docs/operator-runbook.md](docs/operator-runbook.md) | Day-two operations |

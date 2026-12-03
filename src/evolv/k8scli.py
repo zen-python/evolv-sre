@@ -30,7 +30,9 @@ def kubectl(context: str, *args: str, stdin: str | None = None) -> subprocess.Co
 
 
 def confirm_tier(context: str, tier: str, confirm: str | None) -> Step | None:
-    """Typed confirmation for every tier but local. None means go ahead."""
-    if tier == "local" or confirm == context:
+    """Typed confirmation for every tier the policy does not treat as local."""
+    from evolv.policy import allows_mutation
+
+    if allows_mutation(tier) or confirm == context:
         return None
     return Step("confirm", False, f"type the context name '{context}' to proceed")

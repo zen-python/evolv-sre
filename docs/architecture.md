@@ -201,6 +201,7 @@ gate results. That friction is the safeguard against approving without reading.
 ## Design decisions
 
 - **A broker instead of a kubeconfig in the sandbox.** Untrusted code never holds a credential.
+- **MCP is optional, not the foundation.** The full reasoning is in [Technical stack](stack.md#why-mcp-was-not-the-primary-tool-path).
 - **Tools are data, not imports.** A promoted tool is a manifest plus a script, executed in the
   sandbox, so a poisoned tool cannot reach the agent's process.
 - **Runbooks over free text.** Structured fields keep memory queryable and auditable.

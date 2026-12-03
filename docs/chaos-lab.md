@@ -18,6 +18,22 @@ esre bootstrap --context agent-lab --apply --confirm
 esre tui --context agent-lab
 ```
 
+### Mark the lab as `local`
+
+`/chaos` refuses to apply or clean unless the context's policy tier is `local` — the default is
+`nonprod`, so a stranger's cluster is never treated as a lab. Declare it once in
+`~/.evolv/policy.yaml`:
+
+```yaml
+clusters:
+  - match: {context: agent-lab}
+    tier: local
+```
+
+Without it the TUI answers *"chaos scenarios need tier local; agent-lab is tier nonprod"* together
+with that stanza. `/chaos status` still lists the scenarios, and reading a cluster needs no tier at
+all: the tier only decides whether the mutation-heavy helpers (the chaos fixtures) may run.
+
 Calico (or Cilium) matters: the default Minikube CNI does not enforce NetworkPolicy, so scenario 06
 would look healthy.
 
