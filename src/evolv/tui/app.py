@@ -112,6 +112,18 @@ class AgentApp(App[None]):
             self._say(f"not connected: {exc}")
             self._render_cluster()
 
+    async def on_unmount(self) -> None:
+        """Close the session on every exit path: quit, Ctrl+C, or an exception.
+
+        Without this the checkpointer generator is finalized by the loop at exit,
+        and a second finalization on Ctrl+C raises 'aclose(): already running'.
+        """
+        if self.session is not None:
+            try:
+                await self.session.close()
+            except Exception as exc:  # a shutdown must not mask the real error
+                self.log.warning(f"session close failed: {exc}")
+
     # ---- rendering -------------------------------------------------------
     def _say(self, text: str) -> None:
         self.query_one("#timeline", RichLog).write(text)

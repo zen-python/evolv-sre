@@ -49,9 +49,16 @@ class Session:
         self._rebuild()
 
     async def close(self) -> None:
-        if self._saver_cm is not None:
-            await self._saver_cm.__aexit__(None, None, None)
-            self._saver_cm = None
+        """Idempotent: Ctrl+C, quit and the worker unwinding can all reach it."""
+        cm, self._saver_cm = self._saver_cm, None
+        if cm is not None:
+            try:
+                await cm.__aexit__(None, None, None)
+            except RuntimeError as exc:
+                # The generator was already finalized by the event loop's shutdown;
+                # the connection is gone either way, so this is not an error to raise.
+                if "already running" not in str(exc):
+                    raise
         await self.runtime.close()
 
     def _rebuild(self) -> None:
