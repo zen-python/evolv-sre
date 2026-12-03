@@ -19,10 +19,16 @@ def chat_model() -> Any:
     from langchain_openai import ChatOpenAI
 
     s = settings()
+    key = os.environ.get(s.api_key_env)
+    if not key and not (s.base_url and _is_local(s.base_url)):
+        raise EgressDenied(
+            f"no model credential: set {s.api_key_env} (or point EVOLV_BASE_URL at a local "
+            "OpenAI-compatible server)"
+        )
     return ChatOpenAI(
         model=s.model,
         base_url=s.base_url,
-        api_key=os.environ.get(s.api_key_env, "not-needed-for-local"),
+        api_key=key or "not-needed-for-local",
         temperature=0,
         max_retries=4,
         timeout=120,

@@ -28,9 +28,14 @@ uv run esre --help
 `uv sync` builds the `esre` entry point inside `.venv`. To install it on your `PATH`:
 
 ```bash
-uv tool install --editable .
-esre --help
+uv tool install --editable .      # an editable tool install: code changes apply at once
+# or, from a release wheel:
+uv tool install evolv_sre-0.3.3-py3-none-any.whl
 ```
+
+An editable tool install is the one to prefer while developing: a released wheel stays at the
+version you installed, so a fix landed in the working tree is invisible to `esre` until you
+reinstall. `uv tool list` shows what is installed.
 
 ## 2. Configure the model
 
