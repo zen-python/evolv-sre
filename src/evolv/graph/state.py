@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Annotated, Any, Literal, TypedDict
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 def add_evidence(left: list, right: list) -> list:
@@ -73,9 +73,25 @@ class SuggestedFix(BaseModel):
 class RCA(BaseModel):
     summary: str
     root_cause: RootCause
-    confidence: float | str = Field(
-        default="low", description="computed level: high | medium | low"
+    confidence: Literal["high", "medium", "low"] = Field(
+        default="low", description="computed level, never a model-stated number"
     )
+
+    @field_validator("confidence", mode="before")
+    @classmethod
+    def _legacy_float_confidence(cls, value: Any) -> Any:
+        """Deprecated: checkpoints written before v3.1.1 stored a number.
+
+        The read path maps it to the level the checklist would have produced and
+        logs once; nothing writes a float any more, so this can be removed after
+        the v3.2 migration.
+        """
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            _warn_legacy_confidence()
+            if value >= 0.75:
+                return "high"
+            return "medium" if value >= 0.4 else "low"
+        return value
     evidence_ids: list[str]
     ruled_out: list[str] = Field(default_factory=list)
     blast_radius: str = ""
@@ -163,3 +179,19 @@ class AgentState(TypedDict, total=False):
     open_questions: list[str]
     unanswerable: str
     notes: list[str]
+
+
+_warned_legacy_confidence = False
+
+
+def _warn_legacy_confidence() -> None:
+    import warnings
+
+    # Warned per call, not once per process: the deprecation is about the data being
+    # read, and a global latch would hide it from every test but the first.
+    warnings.warn(
+        "RCA.confidence as a float is deprecated; confidence is computed as "
+        "high | medium | low since v3.1.1",
+        DeprecationWarning,
+        stacklevel=3,
+    )

@@ -122,13 +122,29 @@ RCA = {
                    "detail": "default-deny selects web-abc and has no allow rule"},
     "confidence": 0.86,
     "evidence_ids": ["{script_eid}"],
-    "suggested_fix": {"description": "add an allow rule for port 8080",
-                      "patch_diff": "--- a\n+++ b\n",
-                      "dry_run_command": "kubectl apply --dry-run=server -f p.yaml",
-                      "operator_steps": ["add a NetworkPolicy allowing ingress to web on 8080"]},
+    "suggested_fix": {"description": "add an allow rule for port 8080"},
     "verification_steps": ["curl the service"],
     "rollback_note": "delete the policy",
 }
+
+def conclusive_rca(**overrides) -> dict:
+    """The RCA a test needs when it asserts `conclusive`.
+
+    The shared `RCA` is deliberately not actionable, so the actionability gate stays
+    visible instead of being satisfied by every fixture. A test that wants a
+    conclusion opts in here, with an enumerated operator action and its target.
+    """
+    rca = {
+        **RCA,
+        "suggested_fix": {
+            "description": "add an allow rule for port 8080",
+            "operator_action": "fix_upstream_source",
+            "operator_steps": ["add a NetworkPolicy allowing ingress to web on 8080"],
+        },
+    }
+    rca.update(overrides)
+    return rca
+
 
 SCRIPT_RESPONSE = {
     "name": "list_network_policies",
@@ -151,8 +167,8 @@ def promotion_llm():
     return FakeLLM({
         "Return only a JSON object:\n{\"hypotheses\"": [plan_with_gap()],
         "Write a single Python script": [SCRIPT_RESPONSE],
-        "Return JSON only, matching this schema": [RCA],
-        "": [RCA] * 10,
+        "Return JSON only, matching this schema": [conclusive_rca()],
+        "": [conclusive_rca()] * 10,
     })
 
 

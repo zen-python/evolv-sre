@@ -7,8 +7,9 @@ report (and, in UX-2, propose_fix) always keep a slot.
 
 from __future__ import annotations
 
-import re
 from typing import Any
+
+from evolv.graph.subjects import normalize_kind, parse_target
 
 # kind -> the tool a question of that kind needs. A kind absent here is dropped.
 KIND_TO_TOOL = {
@@ -34,7 +35,6 @@ def normalize(question: dict) -> dict | None:
 
 def to_calls(questions: list[dict], evidence: list[dict]) -> tuple[list[dict], list[str]]:
     """Turn questions into tool calls, dropping the ones the ledger already answers."""
-    answered = " ".join(e.get("excerpt", "") for e in evidence).lower()
     calls: list[dict] = []
     dropped: list[str] = []
     seen: set[tuple[str, str]] = set()
@@ -47,35 +47,49 @@ def to_calls(questions: list[dict], evidence: list[dict]) -> tuple[list[dict], l
         if key in seen:
             continue
         seen.add(key)
-        if _answered(q, answered):
-            continue  # the ledger already answers it
+        if answered(q, evidence):
+            continue  # a covering tool already reported on this target
         calls.append({"tier": "T0", "tool": KIND_TO_TOOL[q["kind"]],
                       "args": {"target": q["target"]}})
     return calls, dropped
 
 
-def _answered(question: dict, answered: str) -> bool:
-    """Has the ledger answered this question, not merely mentioned its target?
+# What each tool actually returns. A question is answered only by evidence from a
+# covering tool whose subjects include the question's target; text is never the test.
+COVERAGE: dict[str, set[str]] = {
+    "A0:triage": {"read_object", "events"},
+    "triage_snapshot": {"read_object", "events"},
+    "T0:pods_list": {"read_object", "logs"},
+    "T0:events_list": {"events"},
+    "T0:pods_log": {"logs"},
+    "T0:metrics_top_pods": {"metrics"},
+    "T0:endpoints_list": {"endpoints"},
+}
 
-    A triage excerpt naming the object does not answer "what is its limit"; the
-    question's own words, or the kind's characteristic fact, must appear.
-    """
-    target = question["target"].lower()
-    if target not in answered:
-        return False
-    words = [w for w in re.findall(r"[a-z]{4,}", question.get("question", "").lower())]
-    kind_markers = {
-        "metrics": ("usage", "memory", "cpu", "milli", "mi", "%", "top"),
-        "events": ("event", "reason", "warning"),
-        "logs": ("log", "stdout", "stderr", "error"),
-        "endpoints": ("endpoint", "subset", "address"),
-        "read_object": ("limits", "requests", "selector", "spec", "replicas"),
-    }
-    # The question's own words, or a fact the kind is specifically about. A bare
-    # "limit" in a triage line does not answer "what is the configured limit".
-    specific = [m for m in kind_markers.get(question["kind"], ()) if m in ("usage", "top", "%",
-                                                                         "stdout", "subset")]
-    return any(m in answered for m in words + specific)
+
+def covers(source: str, kind: str, evidence: dict) -> bool:
+    """Does this evidence item come from a tool that answers this kind of question?"""
+    tiers = COVERAGE.get(source)
+    if tiers is None:
+        # A promoted tool declares its coverage through its manifest's api_calls; an
+        # unknown source covers nothing, so it can never silently answer a question.
+        tiers = COVERAGE.get(source.split(":")[-1], set())
+    return kind in tiers
+
+
+def answered(question: dict, evidence: list[dict]) -> bool:
+    """Structural: a covering tool produced it, and its subject is the question's target."""
+    target = parse_target(question["target"])
+    for item in evidence:
+        if not covers(item.get("source", ""), question["kind"], item):
+            continue
+        for ref in item.get("subjects") or []:
+            if target is None or (
+                normalize_kind(str(ref.get("kind", ""))) == target["kind"]
+                and ref.get("name") == target["name"]
+            ):
+                return True
+    return False
 
 
 def may_loop(state: dict) -> bool:

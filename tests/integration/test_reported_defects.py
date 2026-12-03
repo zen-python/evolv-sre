@@ -74,28 +74,64 @@ def test_u4_a_sandbox_run_appears_in_tools_used():
     assert "sandbox" in out["rca"]["tools_used"], out["rca"]["tools_used"]
 
 
-def test_u6_a_hedged_conclusion_is_not_conclusive():
-    """7/12 steps, a hedged fix and unanswered questions is not a conclusion."""
-    import asyncio
+def _u6_state(steps: int, limit: int) -> dict:
+    import time
+
+    return {
+        "budget": {"steps": 0, "steps_limit": limit, "tool_calls": 0, "tool_calls_limit": 40,
+                   "tokens": 0, "tokens_limit": 150_000, "started_at": time.time(),
+                   "wall_clock_s": 600},
+        "steps": steps,
+        "evidence": EVIDENCE,
+    }
+
+
+def _u6_rca() -> dict:
+    return {**RCA, "evidence_ids": ["E1"],
+            "suggested_fix": {"description": "consider raising the limit, usage may be high"},
+            "open_questions": [{"kind": "metrics", "target": "deploy/hog",
+                                "question": "what is peak memory usage?"}]}
+
+
+async def test_u6_with_budget_the_open_question_routes_back_to_work():
+    """Deterministic: 7/12 steps leaves room, so the question becomes a tool call."""
+    import tempfile
+    from pathlib import Path
+
+    from evolv.graph.builder import route_after_validate
+    from evolv.graph.nodes.validate import make_validate
+    from tests.conftest import FakeLLM, FakeRuntime
+
+    deps = FakeRuntime(Path(tempfile.mkdtemp()), FakeLLM({"": [_u6_rca()]}))
+    out = await make_validate(deps)(_u6_state(steps=7, limit=12))
+    assert out["next_calls"], "an answerable question must become a tool call"
+    assert route_after_validate({**out, "repair_attempts": 0}) == "execute_tools"
+
+
+async def test_u6_without_budget_it_ends_at_a_named_status():
+    """Deterministic: no budget to answer, so the status and its reason are named."""
     import tempfile
     from pathlib import Path
 
     from evolv.graph.nodes.validate import make_validate
     from tests.conftest import FakeLLM, FakeRuntime
 
-    rca = {**RCA, "evidence_ids": ["E1"],
-           "suggested_fix": {"description": "consider raising the limit, usage may be high"},
-           "follow_ups": ["what is the Deployment's memory limit?",
-                          "what is peak memory usage?"]}
-    deps = FakeRuntime(Path(tempfile.mkdtemp()), FakeLLM({"": [rca]}))
-    state = {
-        "budget": {"steps": 0, "steps_limit": 12, "tool_calls": 0, "tool_calls_limit": 40,
-                   "tokens": 0, "tokens_limit": 150_000, "started_at": 0, "wall_clock_s": 600},
-        "steps": 7,
-        "evidence": EVIDENCE,
-    }
-    out = asyncio.run(make_validate(deps)(state))
-    assert out["rca"]["status"] != "conclusive", "a hedged RCA was marked conclusive"
-    # Either the question loop sends it back to work, or the actionability gate caps
-    # it: what must never happen is a hedged fix presented as a conclusion.
-    assert out["validation_errors"] or out["rca"].get("actionability_errors"), out["rca"]
+    deps = FakeRuntime(Path(tempfile.mkdtemp()), FakeLLM({"": [_u6_rca()]}))
+    out = await make_validate(deps)(_u6_state(steps=11, limit=12))
+    assert out["rca"]["status"] == "inconclusive", out["rca"].get("status_reasons")
+    reasons = out["rca"]["status_reasons"]
+    assert "open_questions_unanswered" in reasons
+    assert "no_validated_fix" in reasons
+    assert not out["next_calls"], "no budget means no loop"
+
+
+def test_the_actionability_cap_holds_without_operator_steps():
+    """No fixture may mask the gate: a bare description cannot conclude."""
+    from evolv.graph.fix import resolve_status
+
+    rca = {"status": "conclusive",
+           "root_cause": {"cls": "crash_oom", "resource": "deploy/hog"},
+           "evidence_ids": ["E1"],
+           "suggested_fix": {"description": "raise the memory limit"}}
+    status, reasons = resolve_status(rca, EVIDENCE, {}, None)
+    assert status == "likely" and "no_validated_fix" in reasons

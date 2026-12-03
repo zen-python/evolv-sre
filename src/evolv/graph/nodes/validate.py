@@ -49,28 +49,22 @@ def make_validate(deps: Any):
         calls, dropped = questions_mod.to_calls(rca.get("open_questions") or [], evidence)
         open_questions = [q.get("question") for q in rca.get("open_questions") or [] if q]
         rca["dropped_questions"] = dropped
-        status = rca.get("status")
-        if not errors and status == "conclusive" and calls and questions_mod.may_loop(state):
-            # Work an available tool can still do is not a conclusion.
-            errors.append(
-                "conclusive RCA leaves answerable open questions; answer them with tools "
-                f"({len(calls)})"
-            )
-            rca["status"] = "inconclusive"
-        elif not errors and status == "conclusive" and calls:
-            # Out of budget to answer them: say so, and keep the questions.
-            rca["status"] = "inconclusive"
-            rca["open_questions"] = open_questions
-            errors.append("open questions unanswered: budget reserved for the report")
-        # Actionability: conclusive needs a validated proposal or operator action.
-        if not errors:
-            fix_mod.cap_status(rca, evidence)
-        # Computed confidence replaces whatever number the model stated.
-        rca["confidence"] = confidence_mod.assess(rca, evidence)["level"]
-        rca["confidence_detail"] = confidence_mod.assess(rca, evidence)
         budget = dict(state["budget"])
         budget["steps"] = state.get("steps", 0)  # a check, not a delta: the reducer adds steps
         exhausted = budget_exhausted(budget)
+        rca["answerable_questions"] = len(calls)
+        status, reasons = fix_mod.resolve_status(
+            rca,
+            evidence,
+            {"exhausted": bool(exhausted), "can_loop": questions_mod.may_loop(state)},
+            fix_mod._action_from_rca(rca),
+        )
+        rca["status"] = status
+        rca["status_reasons"] = reasons
+        if status != "conclusive":
+            errors.append(f"not conclusive: {', '.join(reasons) or 'unspecified'}")
+        rca["confidence"] = confidence_mod.assess(rca, evidence)["level"]
+        rca["confidence_detail"] = confidence_mod.assess(rca, evidence)
         return {
             "rca": rca,
             "validation_errors": errors,

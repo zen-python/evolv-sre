@@ -101,10 +101,20 @@ def parse_target(target: str, namespace: str = "") -> dict | None:
     """`ns/kind/name` or `kind/name` as the CLI accepts it."""
     parts = [p for p in (target or "").split("/") if p]
     if len(parts) == 3:
-        return subject(parts[1], parts[2], parts[0])
+        return subject(normalize_kind(parts[1]), parts[2], parts[0])
     if len(parts) == 2:
-        return subject(parts[0], parts[1], namespace)
+        return subject(normalize_kind(parts[0]), parts[1], namespace)
     return None
+
+
+def normalize_kind(kind: str) -> str:
+    """`deploy`, `deployment` and `Deployment` are the same kind; so are `svc`, `service`."""
+    key = kind.strip().lower()
+    for resource, proper in KIND_FOR_RESOURCE.items():
+        names = {proper.lower(), resource, resource[:-1]}
+        if key in names or (len(key) >= 3 and any(n.startswith(key) for n in names)):
+            return proper
+    return kind
 
 
 def supports(cited: list[dict], target: dict | None, rca_resource: str = "") -> bool:

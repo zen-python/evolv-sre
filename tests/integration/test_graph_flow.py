@@ -6,17 +6,17 @@ from evolv.graph.builder import build_graph
 from evolv.tools.manifest import ToolRegistry
 from tests.conftest import (
     NETPOL_SCRIPT,
-    RCA,
     SCRIPT_RESPONSE,
     FakeLLM,
     FakeRuntime,
+    conclusive_rca,
     plan_with_gap,
 )
 
 
 def _t1_rca(deps):
     """RCA citing the T1 evidence id, resolved when the model is asked."""
-    return {**RCA, "evidence_ids": [deps.t1_evidence]}
+    return {**conclusive_rca(), "evidence_ids": [deps.t1_evidence]}
 
 
 def plan_without_gap():
@@ -30,8 +30,8 @@ def _llm():
     return FakeLLM({
         "Return only a JSON object:\n{\"hypotheses\"": [plan_with_gap()],
         "Write a single Python script": [SCRIPT_RESPONSE],
-        "Return JSON only, matching this schema": [RCA],
-        "": [RCA] * 10,
+        "Return JSON only, matching this schema": [conclusive_rca()],
+        "": [conclusive_rca()] * 10,
     })
 
 

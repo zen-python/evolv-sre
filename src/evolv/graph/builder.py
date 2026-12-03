@@ -48,6 +48,9 @@ def route_after_validate(state: AgentState) -> str:
         return "reflect"
     if state.get("inconclusive_reason") or state.get("repair_attempts", 0) >= MAX_VALIDATION_LOOPS:
         return "report"
+    if state.get("next_calls"):
+        # The gate turned open questions into tool calls: answer them.
+        return "execute_tools"
     return "triage_and_plan"
 
 
