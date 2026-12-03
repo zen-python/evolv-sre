@@ -26,16 +26,44 @@ def agent_home(tmp_path, monkeypatch):
 
 
 class FakeLLM:
-    """Replays responses per prompt; the "" key answers anything unclaimed."""
+    """Replays responses, keyed by prompt text or by graph state.
+
+    Prompt-text keys are a trap: any wording change in a prompt silently reroutes a
+    scripted answer. Prefer `set_state`, keyed by what the node is and what the run
+    has done so far, which only changes when the graph's behaviour changes.
+
+    State key: "<node>@<step>#<evidence count>" plus a bare "<node>" fallback, and
+    the "" key answers anything unclaimed.
+    """
 
     def __init__(self, responses: dict[str, list[dict]] | None = None) -> None:
         self.responses: dict[str, list[dict]] = {}
+        self.by_state: dict[str, list[dict]] = {}
         self.calls: list[str] = []
         if responses:
             self.set(responses)
 
     def set(self, responses: dict[str, list[dict]]) -> None:
         self.responses = {k: list(v) for k, v in responses.items()}
+
+    def set_state(self, responses: dict[str, list[dict]]) -> None:
+        self.by_state = {k: list(v) for k, v in responses.items()}
+        self.responses = {}
+
+    @staticmethod
+    def state_keys(node: str, state: dict) -> list[str]:
+        step = state.get("steps", 0)
+        evidence = len(state.get("evidence") or [])
+        return [f"{node}@{step}#{evidence}", node]
+
+    async def by_graph_state(self, node: str, state: dict):
+        self.calls.append(f"state:{node}")
+        for key in self.state_keys(node, state):
+            if self.by_state.get(key):
+                return _Msg(_as_json(self.by_state[key].pop(0)))
+        if self.responses.get(DEFAULT):
+            return _Msg(_as_json(self.responses[DEFAULT].pop(0)))
+        raise AssertionError(f"no scripted response for state {node} step {state.get('steps')}")
 
     async def ainvoke(self, messages):
         prompt = messages[-1].content
@@ -167,14 +195,20 @@ class FakeRuntime:
     async def call_tool(self, tier, name, args):
         if tier == "T1":
             self.promoted_calls.append((name, args))
+            self.meter.sandbox(name, 0)  # a promoted tool is a sandbox run
+            self.audit.write("broker.request", run_id=self.run_id, path="/apis/netpol", tool=name)
             result = {"exit_code": 0, "stdout": '[{"name": "default-deny"}]', "stderr": ""}
             self.t1_evidence = evidence_id(f"{name}:{args}", result)
             return result
         self.t0_calls.append((name, args))
+        self.meter.tool(name)
+        self.audit.write("broker.request", run_id=self.run_id, path=f"/api/v1/{name}", tool="")
         return {"pods": [{"name": "web-abc", "phase": "Running"}]}
 
     async def run_sandbox(self, code):
         self.sandbox_calls += 1
+        self.meter.sandbox("sandbox", 0)  # the real runtime meters every sandbox run
+        self.audit.write("broker.request", run_id=self.run_id, path="/apis/netpol", tool="sandbox")
         return SandboxResult(exit_code=0, stdout='[{"name": "default-deny"}]', stderr="",
                              isolation="bwrap")
 
@@ -185,7 +219,10 @@ class FakeRuntime:
         budget = dict(state.get("budget") or {})
         budget["tokens"] = budget.get("tokens", 0) + 100
         state["budget"] = budget
-        msg = await self.llm.ainvoke([type("M", (), {"content": prompt})()])
+        if getattr(self.llm, "by_state", None):
+            msg = await self.llm.by_graph_state(key or "unknown", state)
+        else:
+            msg = await self.llm.ainvoke([type("M", (), {"content": prompt})()])
         self.meter.llm([prompt], msg)
         out = _extract_json(msg.content)
         # Evidence ids are sequential per run, so a scripted citation names a
