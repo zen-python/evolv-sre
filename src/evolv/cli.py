@@ -238,8 +238,7 @@ def bootstrap(
     if not apply:
         step = boot.preflight(ctx)
         typer.echo(f"preflight {ctx}: {'ok' if step.ok else 'failed'}: {step.detail}")
-        hint = f" --confirm {ctx}" if tier != "local" else ""
-        typer.echo(f"tier {tier}; confirm with --apply{hint}")
+        typer.echo(f"tier {tier}; to apply: --apply --confirm {ctx}")
         raise typer.Exit(EXIT_OK if step.ok else EXIT_FAIL)
     if tier != "local" and confirm != ctx:
         typer.echo(f"type the context name to proceed: --apply --confirm {ctx}", err=True)
