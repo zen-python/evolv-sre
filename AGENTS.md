@@ -97,3 +97,17 @@ User-facing docs live in `docs/` (index: `docs/index.md`); diagrams are Mermaid,
 
 `pyproject.toml` holds the version; a `v*` tag must equal it or the release job fails. See
 [docs/releasing.md](docs/releasing.md).
+
+## Branching
+
+`main` is protected: **every change lands through a pull request**, including when the pushed
+history was deliberate. The rules enforced on `main`:
+
+- a pull request is required (admins included, no bypass);
+- the `test` job must pass and the branch must be up to date;
+- no force pushes, no deletions, conversations resolved.
+
+So the loop is: `git switch -c fix/<topic>`, commit, `git push -u origin fix/<topic>`,
+`gh pr create`, wait for `test`, `gh pr merge --squash --delete-branch`, then
+`git switch main && git pull --ff-only`. A tag is still cut from `main` after the merge (see
+[docs/releasing.md](docs/releasing.md)).
