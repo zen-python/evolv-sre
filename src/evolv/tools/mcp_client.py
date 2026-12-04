@@ -37,7 +37,9 @@ def is_read_only(name: str, description: str) -> bool:
 class BaselineTools:
     """Wraps langchain-mcp-adapters; imported lazily."""
 
-    def __init__(self, cfg: McpServerConfig, audit: Any = None, run_id: str = "-") -> None:
+    def __init__(
+        self, cfg: McpServerConfig, audit: Any = None, run_id: str = "-"
+    ) -> None:
         self.cfg = cfg
         self.audit = audit
         self.run_id = run_id
@@ -64,13 +66,16 @@ class BaselineTools:
             raise McpUnavailable(str(exc)) from exc
         # A drifting server may register mutating tools; they are simply never
         # exposed to the graph, and the refusal is audited by the caller.
-        self._tools = {t.name: t for t in tools if is_read_only(t.name, t.description or "")}
+        self._tools = {
+            t.name: t for t in tools if is_read_only(t.name, t.description or "")
+        }
         self.refused = sorted(t.name for t in tools if t.name not in self._tools)
         return self._tools
 
     def catalog(self) -> list[dict]:
         return [
-            {"name": n, "description": (t.description or "")[:200]} for n, t in self._tools.items()
+            {"name": n, "description": (t.description or "")[:200]}
+            for n, t in self._tools.items()
         ]
 
     async def call(self, name: str, args: dict) -> str:
@@ -88,12 +93,24 @@ class BaselineTools:
         try:
             result = await tool.ainvoke(args)
         except Exception as exc:
-            self._audit("mcp.call", tool=name, args_sha=args_hash, args=_redacted(args),
-                        ok=False, error=str(exc)[:200])
+            self._audit(
+                "mcp.call",
+                tool=name,
+                args_sha=args_hash,
+                args=_redacted(args),
+                ok=False,
+                error=str(exc)[:200],
+            )
             raise
         text = result if isinstance(result, str) else str(result)
-        self._audit("mcp.call", tool=name, args_sha=args_hash, args=_redacted(args),
-                    ok=True, result_sha=_digest(text))
+        self._audit(
+            "mcp.call",
+            tool=name,
+            args_sha=args_hash,
+            args=_redacted(args),
+            ok=True,
+            result_sha=_digest(text),
+        )
         return text
 
     def _audit(self, event: str, **fields: Any) -> None:
@@ -108,17 +125,53 @@ class BaselineTools:
 
 def _digest(payload: Any) -> str:
     """A short content hash: enough to reconcile a call, no content to leak."""
-    text = payload if isinstance(payload, str) else json.dumps(payload, sort_keys=True, default=str)
+    text = (
+        payload
+        if isinstance(payload, str)
+        else json.dumps(payload, sort_keys=True, default=str)
+    )
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
-def _redacted(args: dict) -> dict:
-    """The call's arguments with every value replaced by its digest.
+# Arguments whose value carries no secret and whose clear text is what makes the audit
+# line useful. A digest of a namespace or a pod name is brute-forced in seconds and
+# tells a reviewer nothing, so these stay in clear after pattern redaction.
+SAFE_TO_LOG = frozenset(
+    {
+        "namespace",
+        "name",
+        "kind",
+        "tool",
+        "resource",
+        "group",
+        "version",
+        "apiVersion",
+        "labelSelector",
+        "fieldSelector",
+        "limit",
+        "continue",
+        "label",
+        "path",
+    }
+)
 
-    Structural redaction is for Kubernetes objects; a tool argument is opaque text
-    that may itself be sensitive (a namespace can name a tenant), so the audit line
-    keeps the keys — what was asked — and a digest of each value, never the value.
-    """
+
+def _redacted(args: dict) -> dict:
+    """Per-tool args for the audit line: safe fields in clear, the rest keyed HMAC."""
     from evolv.security.redact import redact_text
 
-    return {str(k): _digest(redact_text(str(v))) for k, v in (args or {}).items()}
+    out: dict[str, str] = {}
+    for key, value in (args or {}).items():
+        key = str(key)
+        if key in SAFE_TO_LOG:
+            out[key] = redact_text(str(value))
+        else:
+            out[key] = _keyed(value)
+    return out
+
+
+def _keyed(value: Any) -> str:
+    """A keyed digest: without the install-local key the value cannot be guessed."""
+    from evolv.security.audit import hmac_digest
+
+    return hmac_digest(str(value))

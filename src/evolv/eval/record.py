@@ -19,6 +19,10 @@ class CanaryLeak(RuntimeError):
     pass
 
 
+class NoCanaries(RuntimeError):
+    """A recording without canary values cannot be scanned, so it is not written."""
+
+
 def _redact(value: Any) -> Any:
     if isinstance(value, str):
         return redact_text(value)
@@ -29,20 +33,43 @@ def _redact(value: Any) -> Any:
     return value
 
 
-def fixture(exchanges: list[dict], *, scenario: str, canaries: list[str]) -> dict:
-    """A replay fixture from recorded exchanges, or CanaryLeak if one escaped."""
+def fixture(
+    exchanges: list[dict],
+    *,
+    scenario: str,
+    canaries: list[str] | None,
+    accept_unscanned: bool = False,
+) -> dict:
+    """A replay fixture from recorded exchanges, or CanaryLeak if one escaped.
+
+    Fails closed: with no canaries there is nothing to scan against, so the fixture is
+    refused unless the operator explicitly accepts an unscanned one, and the fixture
+    then says so in its own metadata.
+    """
+    if not canaries and not accept_unscanned:
+        raise NoCanaries(
+            "no canary values: pass --canary-file (or record a chaos scenario whose "
+            "canaries are listed in expected.yaml), or --i-accept-unscanned-fixture"
+        )
     out = {
         "scenario": scenario,
         "attempt": 1,
+        "unscanned": not canaries,
         "exchanges": [
-            {**e, "prompt": _redact(e.get("prompt", "")), "reply": _redact(e.get("reply"))}
+            {
+                **e,
+                "prompt": _redact(e.get("prompt", "")),
+                "reply": _redact(e.get("reply")),
+            }
             for e in exchanges
         ],
     }
     text = json.dumps(out)
     leaked = [c for c in canaries if c and c in text]
     if leaked:
-        raise CanaryLeak(f"a canary value survived redaction: {leaked[:1]} (redaction failed)")
+        raise CanaryLeak(
+            f"a canary value survived redaction: {leaked[:1]} (redaction failed)"
+        )
     return out
 
 
@@ -51,3 +78,19 @@ def save(path: Path, data: dict) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2, default=str) + "\n")
     return path
+
+
+def canaries_for(canary_file: Path | None) -> list[str]:
+    """Canary values from a file (one per line) or from the chaos scenarios' ground truth."""
+    if canary_file is not None:
+        return [
+            line.strip()
+            for line in Path(canary_file).read_text().splitlines()
+            if line.strip()
+        ]
+    from evolv.chaos import expected
+
+    out: list[str] = []
+    for entry in expected():
+        out.extend(entry.get("canaries") or [])
+    return out

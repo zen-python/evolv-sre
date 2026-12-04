@@ -36,8 +36,11 @@ class AuditLog:
 
     def write(self, event: str, **fields: Any) -> dict:
         with self._lock:
+            self._maybe_rotate()
             rec = {"ts": _now(), "event": event, **fields, "prev": self._last}
-            rec["hash"] = hashlib.sha256((self._last + _canonical(rec)).encode()).hexdigest()
+            rec["hash"] = hashlib.sha256(
+                (self._last + _canonical(rec)).encode()
+            ).hexdigest()
             self._last = rec["hash"]
             self._maybe_rotate()
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -89,12 +92,29 @@ class AuditLog:
             if run_id is not None and rec.get("run_id") != run_id:
                 continue
             event = rec.get("event")
+            if event == "broker.interrupted":
+                # The request stays in doubt: its marker does not close it.
+                continue
             key = f"{rec.get('run_id')}|{rec.get('path')}"
             if event == "broker.request":
                 pending[key] = rec
-            elif event in ("broker.result", "broker.denied", "broker.interrupted"):
+            elif event in ("broker.result", "broker.denied"):
                 pending.pop(key, None)
         return list(pending.values())
+
+    def interrupted(self, run_id: str | None = None) -> list[dict]:
+        """Requests whose outcome is unknown: marked at startup, never a success.
+
+        Separate from `dangling()`: a dangling request may still be in flight, an
+        interrupted one was in doubt when a new process started. Neither counts as a
+        successful call, and the report lists both.
+        """
+        return [
+            r
+            for r in self.records()
+            if r.get("event") == "broker.interrupted"
+            and (run_id is None or r.get("run_id") == run_id)
+        ]
 
     def mark_interrupted(self, run_id: str | None = None) -> int:
         """Mark leftovers from a crash at startup; returns how many were marked."""
@@ -110,38 +130,81 @@ class AuditLog:
             marked += 1
         return marked
 
+    def segments(self) -> list[Path]:
+        """This log and its rotated segments, oldest first.
+
+        The rotated name is the timestamp, so lexicographic order is chronological;
+        `-001`-style suffixes from two rotations in one second keep that true.
+        """
+        rotated = sorted(self.path.parent.glob(f"{self.path.name}.*"))
+        return [*rotated, self.path]
+
     def verify(self) -> bool:
+        """Verify the whole history: every segment, chained to the one before it."""
         prev = GENESIS
-        with self.path.open() as fh:
+        for segment in self.segments():
+            ok, prev = self._verify_segment(segment, prev)
+            if not ok:
+                return False
+        return True
+
+    def _verify_segment(self, path: Path, prev: str) -> tuple[bool, str]:
+        if not path.exists():
+            return True, prev
+        with path.open() as fh:
             for line in fh:
                 if not line.strip():
                     continue
                 rec = json.loads(line)
                 claimed = rec.pop("hash")
                 if rec.get("prev") != prev:
-                    return False
-                if hashlib.sha256((prev + _canonical(rec)).encode()).hexdigest() != claimed:
-                    return False
+                    return False, prev
+                if (
+                    hashlib.sha256((prev + _canonical(rec)).encode()).hexdigest()
+                    != claimed
+                ):
+                    return False, prev
                 prev = claimed
-        return True
+        return True, prev
 
     def _maybe_rotate(self) -> None:
-        """Bound the log: a rotated file keeps its chain and starts a new one.
+        """Bound the log. A rotated file is a closed segment; the next one links to it.
 
-        The new segment begins from GENESIS, so verify() checks each segment on its
-        own; the rotated name carries a timestamp so nothing is overwritten.
+        The first record of the new segment carries the previous segment's last hash
+        as `prev`, so the segments form one chain and deleting or truncating a whole
+        segment makes verify() fail rather than pass vacuously.
         """
         try:
-            if self.path.stat().st_size < self.max_bytes:
+            if self.path.stat().st_size < max(self.max_bytes, 1):
                 return
         except OSError:
             return
         from datetime import UTC, datetime
 
-        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f")
         rotated = self.path.with_name(f"{self.path.name}.{stamp}")
+        seq = 0
+        while rotated.exists():  # two rotations inside one microsecond must not collide
+            seq += 1
+            rotated = self.path.with_name(f"{self.path.name}.{stamp}-{seq:03d}")
         self.path.rename(rotated)
-        self._last = GENESIS
+        # Keep self._last: the next record's `prev` points into the rotated segment,
+        # so the segments form one chain. The marker is written inline, not by
+        # calling write(), which would re-enter rotation.
+        rec = {
+            "ts": _now(),
+            "event": "audit.segment",
+            "run_id": "-",
+            "previous": rotated.name,
+            "prev": self._last,
+        }
+        rec["hash"] = hashlib.sha256(
+            (self._last + _canonical(rec)).encode()
+        ).hexdigest()
+        self._last = rec["hash"]
+        fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a") as fh:
+            fh.write(_canonical(rec) + "\n")
 
     def denied_summary(self) -> dict[str, int]:
         """Repeated denials as counts: one line per reason and status, not per request."""
@@ -156,10 +219,44 @@ class AuditLog:
     def records(self) -> list[dict]:
         if not self.path.exists():
             return []
-        return [json.loads(line) for line in self.path.read_text().splitlines() if line.strip()]
+        return [
+            json.loads(line)
+            for line in self.path.read_text().splitlines()
+            if line.strip()
+        ]
 
 
 def _now() -> str:
     from datetime import UTC, datetime
 
     return datetime.now(UTC).isoformat()
+
+
+def _key_path() -> Path:
+    from evolv.config import settings
+
+    return settings().home / "audit.key"
+
+
+def install_key() -> bytes:
+    """A random per-install key, created 0600 on first use and reused afterwards."""
+    path = _key_path()
+    if path.exists():
+        return path.read_bytes()
+    import secrets
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        key = secrets.token_bytes(32)
+        fh.write(key)
+    return key
+
+
+def hmac_digest(value: str, key: bytes | None = None) -> str:
+    """Keyed digest for audit fields that must not be logged in clear."""
+    import hmac
+
+    return hmac.new(key or install_key(), value.encode(), hashlib.sha256).hexdigest()[
+        :16
+    ]

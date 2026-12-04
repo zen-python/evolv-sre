@@ -8,12 +8,12 @@ Status: addendum. Everything here extends `SPEC-v3.1.md`; where they disagree, t
 v3.1 §7 names T0, T1 and T2. Evidence also comes from the deterministic triage snapshot, which is
 neither a model tool nor a script, so it gets its own tier:
 
-| Tier | Source | Credentials |
-| --- | --- | --- |
-| `A0` | `triage_snapshot`, deterministic API reads before any model call | the broker |
-| `T0` | Baseline MCP tools | the MCP server's own kubeconfig |
-| `T1` | Promoted tools, run in the sandbox | the broker, by capability token |
-| `T2` | Ephemeral scripts written for one incident | the broker, by capability token |
+| Tier | Source                                                           | Credentials                     |
+| ---- | ---------------------------------------------------------------- | ------------------------------- |
+| `A0` | `triage_snapshot`, deterministic API reads before any model call | the broker                      |
+| `T0` | Baseline MCP tools                                               | the MCP server's own kubeconfig |
+| `T1` | Promoted tools, run in the sandbox                               | the broker, by capability token |
+| `T2` | Ephemeral scripts written for one incident                       | the broker, by capability token |
 
 Every evidence item records its tier, so a report can say what kind of evidence a claim rests on.
 
@@ -22,7 +22,11 @@ Every evidence item records its tier, so a report can say what kind of evidence 
 An RCA no longer carries free-text `follow_ups`. It carries `open_questions`:
 
 ```json
-{"kind": "read_object", "target": "deploy/hog", "question": "what is the configured memory limit?"}
+{
+  "kind": "read_object",
+  "target": "deploy/hog",
+  "question": "what is the configured memory limit?"
+}
 ```
 
 Rules, all enforced in `graph/questions.py`:
@@ -54,14 +58,14 @@ subject check.
 
 The audit log is the evidence for every claim, so its guarantees are now explicit.
 
-| Event | When | Contents |
-| --- | --- | --- |
-| `broker.request` | before the request is forwarded | run, method, path, tool |
-| `broker.result` | after a response | run, path, status, bytes |
-| `broker.denied` | when a request is refused | the method that arrived, path, status, reason |
-| `mcp.call` | per T0 call | tool, args hash, result hash, ok/error, redacted args |
+| Event            | When                            | Contents                                              |
+| ---------------- | ------------------------------- | ----------------------------------------------------- |
+| `broker.request` | before the request is forwarded | run, method, path, tool                               |
+| `broker.result`  | after a response                | run, path, status, bytes                              |
+| `broker.denied`  | when a request is refused       | the method that arrived, path, status, reason         |
+| `mcp.call`       | per T0 call                     | tool, args hash, result hash, ok/error, redacted args |
 
-- **Write-ahead.** A `broker.request` with no matching `broker.result` is *in doubt*, never a
+- **Write-ahead.** A `broker.request` with no matching `broker.result` is _in doubt_, never a
   success. Reconciliation and the zero-mutation report list dangling requests separately, and
   requests left over from a crash are marked `interrupted` at startup.
 - **Denials are recorded**, so zero mutation can be shown by blocked attempts and not only by
@@ -86,3 +90,14 @@ T0 calls bypass the broker, so their audit line is written by the MCP client. Pr
 "only GET requests" claim for T0 needs the live comparison: it is a slow test that reports
 `skipped: needs agent-lab` when no cluster is present, and the definition of done does not count a
 skipped test as passing.
+
+## 6. Definition of done: T0 verified live
+
+A skipped live test is not a pass. The definition of done carries a separate line:
+
+- [ ] **T0 verified live** — the pinned MCP server's `mcp.call` lines are compared with the API
+      server's own audit log in a run against `agent-lab`, and every request is a `GET`. Until that
+      line is checked, "only GET requests" is proven for the broker and not for T0.
+
+CI prints the skip reason (`skipped: needs agent-lab`) for both live tests so the gap is visible in
+every run rather than assumed closed.
