@@ -59,6 +59,9 @@ line-length = 100
 target-version = "py312"
 src = ["src", "tests"]
 
+[tool.ruff.lint.isort]
+known-first-party = ["evolv", "tests"]
+
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ASYNC", "S", "RUF"]
 # ASYNC240: the agent writes small files on the event loop by design; the sizes
