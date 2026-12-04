@@ -7,6 +7,7 @@ seam works: the fake cluster in tests, or a live one for nightly runs.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -36,7 +37,7 @@ async def run_scenario(
         "symptom": expected.get("symptom", ""),
     }
     cfg = {"configurable": {"thread_id": f"{expected['id']}:{deps.run_id}"}}
-    out = await graph.ainvoke(state, cfg, durability="sync")
+    out = await graph.ainvoke(state, cfg, durability="sync")  # type: ignore[arg-type]
     row = score_run(out, expected, audit=_audit(deps), step_budget=step_budget)
     return out, row
 
@@ -69,7 +70,7 @@ def record(deps: Any, expected: dict, out_dir: Path, attempt: int = 1) -> tuple[
 
 def replay_file(deps: Any, expected: dict, path: Path, **kw) -> tuple[dict, dict]:
     run = load_run(path)
-    return run_scenario(deps, expected, run["exchanges"], **kw)
+    return asyncio.run(run_scenario(deps, expected, run["exchanges"], **kw))
 
 
 async def replay(paths: list[Path], context: str) -> tuple[dict, list[dict]]:

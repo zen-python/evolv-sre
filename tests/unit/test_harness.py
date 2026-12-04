@@ -132,3 +132,20 @@ def test_held_out_scenarios_are_named():
 def test_records_are_saved_as_json(tmp_path):
     path = save_records(tmp_path / "runs.json", [RunRecord("02", 1, "m", 1, 0.0, 1, "x", "y")])
     assert json.loads(path.read_text())[0]["scenario"] == "02"
+
+
+def test_a_scripted_edit_that_matches_nothing_is_refused(tmp_path):
+    """The process fix for the guardrail that never ran: a no-op edit must fail."""
+    import sys
+
+    sys.path.insert(0, str(__import__("pathlib").Path(__file__).parents[2] / "scripts"))
+    import edit
+
+    target = tmp_path / "m.py"
+    target.write_text("def f(a, b):\n    return a + a\n")
+    assert edit.apply(target, "def f(a, b):", "def f(a, *, b):") == 1
+    assert "*, b" in target.read_text()
+    with pytest.raises(SystemExit, match="found 0"):
+        edit.apply(target, "def g(", "def h(")
+    with pytest.raises(SystemExit, match="found 3"):
+        edit.apply(target, "a", "c", count=1)

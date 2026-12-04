@@ -123,9 +123,7 @@ def apply_patch(before: dict, patch: list[dict]) -> tuple[dict | None, str]:
     return after, ""
 
 
-def guardrails(
-    cls: str, patch: Any, kind: str = "Deployment", live: dict | None = None
-) -> list[str]:
+def guardrails(cls: str, patch: Any, *, kind: str, live: dict | None) -> list[str]:
     """Reasons a patch is refused before it is even applied."""
     if not isinstance(patch, list) or not patch:
         return ["a patch is a non-empty list of operations"]
@@ -147,7 +145,7 @@ def guardrails(
             before = jsonpointer_get(live, path) if live else None
         except (KeyError, IndexError, ValueError):
             before = None
-        errors += denied_value(path, op.get("value"), before)
+        errors += denied_value(path, op.get("value"), before=before)
     return errors
 
 
@@ -310,7 +308,7 @@ def make_propose(deps: Any):
                 "evidence_ids": proposal.get("evidence_ids") or [],
             }
         errors = (
-            guardrails(cls, proposal.get("patch"), ref.kind, live)
+            guardrails(cls, proposal.get("patch"), kind=ref.kind, live=live)
             if proposal.get("kind") == "patch"
             else []
         )
@@ -336,7 +334,7 @@ def make_propose(deps: Any):
                 errors = []
                 break
             proposal = correction
-            errors = guardrails(cls, proposal.get("patch"), ref.kind, live)
+            errors = guardrails(cls, proposal.get("patch"), kind=ref.kind, live=live)
             if not errors:
                 errors = from_cluster_text(cls, proposal.get("patch") or [], state)
             history += [str(r) for r in rejections.as_rejections(errors)]

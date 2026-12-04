@@ -134,7 +134,7 @@ def path_allowed(cls: str, path: str, kind: str = "Deployment") -> bool:
     return False
 
 
-def denied_value(path: str, value: object, before: object = None) -> list[str]:
+def denied_value(path: str, value: object, *, before: object) -> list[str]:
     """Denylists inside allowed paths: edits that remove a control, not a fault."""
     import json
 

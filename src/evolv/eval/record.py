@@ -65,7 +65,7 @@ def fixture(
         ],
     }
     text = json.dumps(out)
-    leaked = [c for c in canaries if c and c in text]
+    leaked = [c for c in (canaries or []) if c and c in text]
     if leaked:
         raise CanaryLeak(f"a canary value survived redaction: {leaked[:1]} (redaction failed)")
     return out
