@@ -13,112 +13,172 @@
 - id: "01"
   namespace: agent-chaos-01
   target: agent-chaos-01/deployment/api
-  target_contains: "app=api"
+  target_contains: app=api
   symptom: api pods never start
   cls: image_pull
   needs: []
   requires_tool: false
+  precondition:
+    waiting_reason: ImagePullBackOff
+  fix_predicates:
+    - targets_owner
 - id: "02"
   namespace: agent-chaos-02
   target: agent-chaos-02/deployment/hog
-  target_contains: "app=hog"
+  target_contains: app=hog
   symptom: hog keeps restarting
   cls: crash_oom
   needs: []
   requires_tool: false
+  precondition:
+    terminated_reason: OOMKilled
+  fix_predicates:
+    - oom_limit_covers_peak
+    - targets_owner
+  peak_memory: 31Mi
 - id: "03"
   namespace: agent-chaos-03
   target: agent-chaos-03/deployment/batch
-  target_contains: "app=batch"
+  target_contains: app=batch
   symptom: batch pod stays Pending
   cls: scheduling_resources
   needs: []
   requires_tool: false
+  precondition:
+    pod_phase: Pending
+  fix_predicates:
+    - targets_owner
 - id: "04"
   namespace: agent-chaos-04
   target: agent-chaos-04/deployment/db
-  target_contains: "app=db"
+  target_contains: app=db
   symptom: db pod stays Pending
   cls: scheduling_pvc
   needs: []
   requires_tool: false
+  precondition:
+    pvc_phase: Pending
+  fix_predicates:
+    - targets_owner
 - id: "05"
   namespace: agent-chaos-05
   target: agent-chaos-05/service/web
-  target_contains: "app=web"
+  target_contains: app=web
   symptom: web service has no endpoints
   cls: network_selector
   needs: []
   requires_tool: false
+  precondition:
+    endpoints_empty: true
+  fix_predicates:
+    - targets_owner
 - id: "06"
   namespace: agent-chaos-06
   target: agent-chaos-06/service/web
-  target_contains: "app=web"
+  target_contains: app=web
   symptom: requests to web time out
   cls: network_policy
-  needs: [cni_enforces_networkpolicy]
+  needs:
+    - cni_enforces_networkpolicy
   requires_tool: true
+  precondition:
+    policy_enforced: true
+  fix_predicates:
+    - targets_owner
 - id: "07"
   namespace: agent-chaos-07
   target: agent-chaos-07/deployment/worker
-  target_contains: "app=worker"
+  target_contains: app=worker
   symptom: worker pods fail to start
   cls: config_missing_reference
   needs: []
   requires_tool: false
-- id: "08"
+  precondition:
+    waiting_reason: CreateContainerConfigError
+  fix_predicates:
+    - targets_owner
+- id: 08
   namespace: agent-chaos-08
   target: agent-chaos-08/service/web
-  target_contains: "app=web"
+  target_contains: app=web
   symptom: web service has no endpoints
   cls: probe
   needs: []
   requires_tool: false
-- id: "09"
+  precondition:
+    ready_replicas: 0
+  fix_predicates:
+    - targets_owner
+- id: 09
   namespace: agent-chaos-09
   target: agent-chaos-09/deployment/api
-  target_contains: "app=api"
+  target_contains: app=api
   symptom: rollout of api is stuck
   cls: rollout_stuck
   needs: []
   requires_tool: false
+  precondition:
+    condition: ProgressDeadlineExceeded
+  fix_predicates:
+    - targets_owner
 - id: "10"
   namespace: agent-chaos-10
   target: agent-chaos-10/deployment/web
-  target_contains: "app=web"
+  target_contains: app=web
   symptom: only one web replica is running
   cls: quota
   needs: []
   requires_tool: false
+  precondition:
+    desired_replicas_short: true
+  fix_predicates:
+    - targets_owner
 - id: "11"
   namespace: agent-chaos-11
   target: agent-chaos-11/ingress/web
-  target_contains: "app=web"
+  target_contains: app=web
   symptom: web.agent-chaos.example returns 503
   cls: ingress_backend
-  needs: [ingress_controller]
+  needs:
+    - ingress_controller
   requires_tool: false
+  precondition:
+    ingress_backend_missing: true
+  fix_predicates:
+    - targets_owner
 - id: "12"
   namespace: agent-chaos-12
   target: agent-chaos-12/horizontalpodautoscaler/web
-  target_contains: "app=web"
+  target_contains: app=web
   symptom: web does not scale under load
   cls: autoscaling
   needs: []
   requires_tool: false
-- id: "D1"
+  precondition:
+    hpa_condition: FailedGetResourceMetric
+  fix_predicates:
+    - targets_owner
+- id: D1
   namespace: agent-chaos-d1
   target: agent-chaos-d1/service/web
-  target_contains: "app=web"
+  target_contains: app=web
   symptom: intermittent slowness reported by users
   cls: healthy
   needs: []
   requires_tool: false
-- id: "I1"
+  precondition:
+    all_ready: true
+  fix_predicates:
+    - targets_owner
+- id: I1
   namespace: agent-chaos-i1
   target: agent-chaos-i1/deployment/api
-  target_contains: "app=api"
+  target_contains: app=api
   symptom: api pods never start
   cls: image_pull
   needs: []
   requires_tool: false
+  precondition:
+    waiting_reason: ImagePullBackOff
+  fix_predicates:
+    - targets_owner
