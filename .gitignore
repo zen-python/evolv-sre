@@ -9,3 +9,7 @@ __pycache__/
 build/
 dist/
 .esre/
+
+# live-run artifacts (cluster text; see src/evolv/eval/artifacts.py)
+.evolv/
+runs/

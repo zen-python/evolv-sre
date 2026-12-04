@@ -1,0 +1,228 @@
+"""Live validation harness: run the chaos scenarios and record what happened.
+
+Everything here is testable without a cluster or a model: the pieces take callables
+and argv lists, so the fakes can drive them. The rules it enforces are the ones a live
+run must never skip:
+
+- hard token and cost caps per run and per session, aborting with a named reason;
+- no chaos canary and no key-shaped string in any recorded prompt;
+- `kubectl patch --dry-run=server` from an argv list, never a shell, only inside
+  `agent-chaos-*` and only against the `agent-lab` fingerprint;
+- at least five runs per scenario, with held-out scenarios that are never tuned on;
+- per-run model name, tokens, cost, steps, status and failure category;
+- chaos namespaces cleaned up afterwards.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+# USD per million tokens, per model. A model not listed is priced at the highest known
+# rate, so an unknown model can only stop a run earlier, never spend more.
+PRICES: dict[str, tuple[float, float]] = {
+    "gpt-6-luna": (2.5, 10.0),
+}
+DEFAULT_PRICE = (5.0, 15.0)
+
+# Scenarios the harness must never tune on: they are held out until the end.
+HELD_OUT = ("09", "10")
+MIN_RUNS = 5
+
+KEY_SHAPES = re.compile(r"(sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})")
+
+
+class BudgetExceeded(RuntimeError):
+    """A hard cap was hit. The reason is a code, so a report can name it."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+@dataclass
+class Caps:
+    run_tokens: int = 200_000
+    run_usd: float = 1.00
+    session_tokens: int = 2_000_000
+    session_usd: float = 10.00
+
+
+def cost_usd(model: str, prompt_tokens: int, completion_tokens: int) -> float:
+    inp, out = PRICES.get(model, DEFAULT_PRICE)
+    return (prompt_tokens / 1e6) * inp + (completion_tokens / 1e6) * out
+
+
+@dataclass
+class Meter:
+    """Token and cost accounting for one session, with the caps enforced on add."""
+
+    caps: Caps = field(default_factory=Caps)
+    model: str = "unknown"
+    session_tokens: int = 0
+    session_usd: float = 0.0
+    run_tokens: int = 0
+    run_usd: float = 0.0
+
+    def start_run(self) -> None:
+        self.run_tokens = 0
+        self.run_usd = 0.0
+
+    def add(self, prompt_tokens: int, completion_tokens: int) -> None:
+        tokens = prompt_tokens + completion_tokens
+        usd = cost_usd(self.model, prompt_tokens, completion_tokens)
+        self.run_tokens += tokens
+        self.run_usd += usd
+        self.session_tokens += tokens
+        self.session_usd += usd
+        if self.run_tokens > self.caps.run_tokens:
+            raise BudgetExceeded("run_tokens")
+        if self.run_usd > self.caps.run_usd:
+            raise BudgetExceeded("run_usd")
+        if self.session_tokens > self.caps.session_tokens:
+            raise BudgetExceeded("session_tokens")
+        if self.session_usd > self.caps.session_usd:
+            raise BudgetExceeded("session_usd")
+
+
+@dataclass
+class RunRecord:
+    scenario: str
+    attempt: int
+    model: str
+    tokens: int
+    usd: float
+    steps: int
+    status: str
+    category: str
+    held_out: bool = False
+
+    def as_dict(self) -> dict:
+        return dict(self.__dict__)
+
+
+def scan_prompts(prompts: list[str], canaries: list[str]) -> list[str]:
+    """Problems with a prompt log: a canary or a key-shaped string in any prompt."""
+    problems: list[str] = []
+    for i, prompt in enumerate(prompts):
+        for canary in canaries:
+            if canary and canary in prompt:
+                problems.append(f"prompt {i}: canary {canary[:8]}...")
+        for match in KEY_SHAPES.findall(prompt):
+            problems.append(f"prompt {i}: key-shaped {match[:8]}...")
+    return problems
+
+
+def dry_run_argv(
+    context: str, namespace: str, kind: str, name: str, patch: list[dict]
+) -> list[str]:
+    """The argv for a server-side dry run, built from the structured proposal.
+
+    A list, never a string: nothing here is parsed from a display form or handed to a
+    shell. The caller's own identity runs it, and the namespace and fingerprint are
+    checked before it is built.
+    """
+    if not namespace.startswith("agent-chaos-"):
+        raise ValueError(f"dry runs are only allowed in agent-chaos-* (got {namespace!r})")
+    if context != "agent-lab":
+        raise ValueError(f"dry runs are only allowed against agent-lab (got {context!r})")
+    return [
+        "kubectl",
+        "--context",
+        context,
+        "patch",
+        f"{kind.lower()}/{name}",
+        "-n",
+        namespace,
+        "--type",
+        "json",
+        "-p",
+        json.dumps(patch),
+        "--dry-run=server",
+    ]
+
+
+def run_scenario(
+    scenario: str,
+    attempt: int,
+    *,
+    meter: Meter,
+    run: Callable[[], dict],
+    cleanup: Callable[[], None],
+) -> RunRecord:
+    """One scenario attempt: metered, cleaned up, and never allowed to overrun a cap."""
+    meter.start_run()
+    before_tokens, before_usd = meter.session_tokens, meter.session_usd
+    out: dict = {}
+    aborted: str | None = None
+    try:
+        out = run()
+    except BudgetExceeded as exc:
+        # An abort is a result too: the spend still counts against the session, the
+        # record says why, and cleanup runs.
+        aborted = exc.reason
+    finally:
+        cleanup()
+    tokens = meter.session_tokens - before_tokens
+    usd = meter.session_usd - before_usd
+    if aborted:
+        return RunRecord(
+            scenario=scenario,
+            attempt=attempt,
+            model=meter.model,
+            tokens=tokens,
+            usd=round(usd, 6),
+            steps=int(out.get("steps", 0) or 0),
+            status="aborted",
+            category=f"budget_exceeded:{aborted}",
+            held_out=scenario in HELD_OUT,
+        )
+    return RunRecord(
+        scenario=scenario,
+        attempt=attempt,
+        model=meter.model,
+        tokens=tokens,
+        usd=round(usd, 6),
+        steps=int(out.get("steps", 0) or 0),
+        status=str((out.get("rca") or {}).get("status", "unknown")),
+        category=str((out.get("rca") or {}).get("root_cause", {}).get("cls", "unknown")),
+        held_out=scenario in HELD_OUT,
+    )
+
+
+def summarise(records: list[RunRecord], expected: dict[str, str]) -> dict:
+    """Per-scenario pass rate, steps, tokens and cost, with held-out runs labelled."""
+    out: dict[str, dict] = {}
+    for r in records:
+        row = out.setdefault(
+            r.scenario,
+            {
+                "attempts": 0,
+                "passes": 0,
+                "held_out": r.held_out,
+                "steps": [],
+                "tokens": 0,
+                "usd": 0.0,
+                "categories": [],
+            },
+        )
+        row["attempts"] += 1
+        row["passes"] += int(r.category == expected.get(r.scenario))
+        row["steps"].append(r.steps)
+        row["tokens"] += r.tokens
+        row["usd"] = round(row["usd"] + r.usd, 6)
+        row["categories"].append(r.category)
+    for row in out.values():
+        row["pass_rate"] = round(row["passes"] / row["attempts"], 3) if row["attempts"] else 0.0
+        row["median_steps"] = sorted(row["steps"])[len(row["steps"]) // 2] if row["steps"] else 0
+    return out
+
+
+def save_records(path: Path, records: list[RunRecord]) -> Path:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps([r.as_dict() for r in records], indent=2) + "\n")
+    return path

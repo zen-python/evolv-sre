@@ -1,0 +1,108 @@
+"""A live session: safety order, cleanup whatever happens, and a checklist at the end."""
+
+import pytest
+
+from evolv.eval.harness import Caps, Meter
+from evolv.eval.live import Naming
+from evolv.eval.session import Deps, run_session
+
+ENTRY = {
+    "id": "02",
+    "cls": "crash_oom",
+    "namespace": "agent-chaos-02",
+    "precondition": {"terminated_reason": "OOMKilled"},
+}
+
+
+def _deps(**kw) -> tuple[Deps, list[str]]:
+    trace: list[str] = []
+    live: set[str] = set()
+
+    def apply(manifests):
+        for manifest in manifests:
+            trace.append(f"apply:{manifest['metadata']['name']}")
+            live.add(manifest["metadata"]["name"])
+
+    def cleanup(ns):
+        trace.append(f"cleanup:{ns}")
+        live.discard(ns)
+
+    def run_agent(ns, entry):
+        trace.append(f"run:{ns}")
+        return {"steps": 3, "rca": {"status": "conclusive", "root_cause": {"cls": "crash_oom"}}}
+
+    deps = Deps(
+        preflight=lambda: trace.append("preflight") or [],
+        exists=lambda ns: ns in live,
+        apply=apply,
+        cleanup=cleanup,
+        observe=lambda ns, e: trace.append(f"observe:{ns}") or {"terminated_reason": "OOMKilled"},
+        run_agent=run_agent,
+        dry_run=lambda e: {"detail": "accepted"},
+        prompts=lambda: ["a prompt"],
+        record=lambda r: trace.append(f"record:{r.scenario}"),
+        meter=Meter(caps=Caps(), model="gpt-6-luna"),
+    )
+    for k, v in kw.items():
+        setattr(deps, k, v)
+    return deps, trace
+
+
+def _run(deps, **kw):
+    args = dict(
+        deps=deps,
+        scenarios=[ENTRY],
+        naming=Naming(seed=1, attempt=1),
+        run_id="run-1",
+        caps_usd=1.0,
+        canaries=["canary-x"],
+        canary_scan=lambda p, c: [],
+    )
+    args.update(kw)
+    return run_session(**args)
+
+
+def test_the_order_is_preflight_apply_observe_run_record_cleanup():
+    deps, trace = _deps()
+    result = _run(deps)
+    assert trace[0] == "preflight"
+    kinds = [t.split(":")[0] for t in trace]
+    assert kinds.index("apply") < kinds.index("observe") < kinds.index("run")
+    assert kinds.index("run") < kinds.index("cleanup") < kinds.index("record")
+    assert result.ok
+
+
+def test_cleanup_runs_even_when_the_agent_raises():
+    def boom(ns, entry):
+        raise RuntimeError("model down")
+
+    deps, trace = _deps(run_agent=boom)
+    with pytest.raises(RuntimeError):
+        _run(deps)
+    assert any(t.startswith("cleanup:") for t in trace), "the namespace is removed"
+
+
+def test_a_budget_abort_ends_the_session_with_a_record():
+    def expensive(ns, entry):
+        deps.meter.add(10**6, 0)
+        return {"steps": 1, "rca": {"root_cause": {"cls": "crash_oom"}}}
+
+    deps, _ = _deps(run_agent=expensive)
+    deps.meter = Meter(caps=Caps(run_tokens=100, session_tokens=10**7), model="gpt-6-luna")
+    result = _run(deps)
+    assert result.aborted and result.aborted.startswith("budget_exceeded")
+    assert len(result.records) == 1
+
+
+def test_an_existing_namespace_refuses_before_applying_anything():
+    deps, trace = _deps(exists=lambda ns: True)
+    with pytest.raises(RuntimeError, match="already exists"):
+        _run(deps)
+    assert not any(t.startswith("apply:") for t in trace)
+
+
+def test_the_checklist_is_printed_by_the_caller():
+    lines: list[str] = []
+    deps, _ = _deps()
+    _run(deps, on_plan=lines.append)
+    assert lines and "02 attempt 1" in lines[0]

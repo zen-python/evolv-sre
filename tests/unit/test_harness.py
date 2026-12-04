@@ -1,0 +1,166 @@
+"""The live-validation harness, tested without a cluster or a model."""
+
+import json
+
+import pytest
+
+from evolv.eval.harness import (
+    HELD_OUT,
+    BudgetExceeded,
+    Caps,
+    Meter,
+    RunRecord,
+    dry_run_argv,
+    run_scenario,
+    save_records,
+    scan_prompts,
+    summarise,
+)
+
+
+def test_a_run_cap_aborts_with_a_named_reason():
+    meter = Meter(caps=Caps(run_tokens=100), model="gpt-6-luna")
+    meter.start_run()
+    with pytest.raises(BudgetExceeded) as exc:
+        meter.add(80, 80)
+    assert exc.value.reason == "run_tokens"
+
+
+def test_a_session_cap_aborts_across_runs():
+    meter = Meter(caps=Caps(session_tokens=150, run_tokens=1000), model="gpt-6-luna")
+    meter.start_run()
+    meter.add(50, 50)
+    meter.start_run()
+    with pytest.raises(BudgetExceeded) as exc:
+        meter.add(50, 50)
+    assert exc.value.reason == "session_tokens"
+
+
+def test_a_cost_cap_aborts_before_a_run_spends_more():
+    meter = Meter(caps=Caps(run_usd=0.0001), model="gpt-6-luna")
+    meter.start_run()
+    with pytest.raises(BudgetExceeded) as exc:
+        meter.add(100_000, 0)
+    assert exc.value.reason == "run_usd"
+
+
+def test_an_unknown_model_is_priced_at_the_highest_known_rate():
+    wide = Caps(run_tokens=10**7, session_tokens=10**7, run_usd=100, session_usd=100)
+    known = Meter(caps=wide, model="gpt-6-luna")
+    unknown = Meter(caps=wide, model="some-other-model")
+    known.start_run()
+    unknown.start_run()
+    known.add(1_000_000, 0)
+    unknown.add(1_000_000, 0)
+    assert unknown.run_usd >= known.run_usd
+
+
+def test_a_canary_in_a_prompt_is_reported():
+    problems = scan_prompts(["hello", "the value is canary-7f3a"], ["canary-7f3a"])
+    assert problems and "canary" in problems[0]
+
+
+def test_a_key_shaped_string_in_a_prompt_is_reported():
+    problems = scan_prompts(["use sk-abcdefghijklmnopqrst"], [])
+    assert any("key-shaped" in p for p in problems)
+
+
+def test_a_clean_prompt_log_has_no_problems():
+    assert scan_prompts(["nothing here", "nor here"], ["canary-7f3a"]) == []
+
+
+def test_the_dry_run_is_an_argv_list_never_a_shell_string():
+    patch = [{"op": "replace", "path": "/spec/x", "value": "a b; rm -rf /"}]
+    argv = dry_run_argv("agent-lab", "agent-chaos-05", "Deployment", "hog", patch)
+    assert isinstance(argv, list)
+    assert argv[0] == "kubectl" and argv[-1] == "--dry-run=server"
+    assert "--type" in argv and "json" in argv
+    assert json.loads(argv[argv.index("-p") + 1]) == patch, "the patch is one argv element"
+    assert not any(";" in part and " " in part for part in argv[:1])
+
+
+def test_a_dry_run_outside_the_chaos_namespaces_is_refused():
+    with pytest.raises(ValueError, match="agent-chaos"):
+        dry_run_argv("agent-lab", "default", "Deployment", "hog", [])
+
+
+def test_a_dry_run_against_another_cluster_is_refused():
+    with pytest.raises(ValueError, match="agent-lab"):
+        dry_run_argv("prod", "agent-chaos-05", "Deployment", "hog", [])
+
+
+def test_a_run_is_recorded_with_cost_and_category_and_cleaned_up():
+    cleaned = []
+    meter = Meter(model="gpt-6-luna")
+
+    def run() -> dict:
+        meter.add(1000, 500)
+        return {"steps": 7, "rca": {"status": "conclusive", "root_cause": {"cls": "crash_oom"}}}
+
+    rec = run_scenario("02", 1, meter=meter, run=run, cleanup=lambda: cleaned.append(True))
+    assert cleaned == [True], "cleanup runs even when the run raises"
+    assert rec.category == "crash_oom" and rec.steps == 7 and rec.tokens == 1500
+    assert rec.usd > 0 and rec.model == "gpt-6-luna"
+
+
+def test_cleanup_runs_when_the_run_fails():
+    cleaned = []
+    meter = Meter()
+
+    def boom() -> dict:
+        raise RuntimeError("model down")
+
+    with pytest.raises(RuntimeError):
+        run_scenario("02", 1, meter=meter, run=boom, cleanup=lambda: cleaned.append(True))
+    assert cleaned == [True]
+
+
+def test_the_summary_reports_pass_rate_steps_and_cost_and_labels_held_out():
+    records = [
+        RunRecord("02", i, "m", 100, 0.01, 6 + i, "conclusive", "crash_oom") for i in range(5)
+    ] + [RunRecord("09", 1, "m", 100, 0.01, 9, "conclusive", "image_pull", held_out=True)]
+    out = summarise(records, {"02": "crash_oom", "09": "image_pull"})
+    assert out["02"]["pass_rate"] == 1.0 and out["02"]["attempts"] == 5
+    assert out["02"]["median_steps"] == 8
+    assert out["09"]["held_out"] is True
+
+
+def test_held_out_scenarios_are_named():
+    assert set(HELD_OUT) == {"09", "10"}
+
+
+def test_records_are_saved_as_json(tmp_path):
+    path = save_records(tmp_path / "runs.json", [RunRecord("02", 1, "m", 1, 0.0, 1, "x", "y")])
+    assert json.loads(path.read_text())[0]["scenario"] == "02"
+
+
+def test_a_scripted_edit_that_matches_nothing_is_refused(tmp_path):
+    """The process fix for the guardrail that never ran: a no-op edit must fail."""
+    import sys
+
+    sys.path.insert(0, str(__import__("pathlib").Path(__file__).parents[2] / "scripts"))
+    import edit
+
+    target = tmp_path / "m.py"
+    target.write_text("def f(a, b):\n    return a + a\n")
+    assert edit.apply(target, "def f(a, b):", "def f(a, *, b):") == 1
+    assert "*, b" in target.read_text()
+    with pytest.raises(SystemExit, match="found 0"):
+        edit.apply(target, "def g(", "def h(")
+    with pytest.raises(SystemExit, match="found 3"):
+        edit.apply(target, "a", "c", count=1)
+
+
+def test_a_cost_cap_abort_still_records_a_run_and_cleans_up():
+    cleaned = []
+    meter = Meter(caps=Caps(run_usd=0.00001), model="gpt-6-luna")
+
+    def run() -> dict:
+        meter.add(100_000, 0)
+        return {"steps": 1}
+
+    rec = run_scenario("02", 1, meter=meter, run=run, cleanup=lambda: cleaned.append(True))
+    assert cleaned == [True], "cleanup runs on an abort"
+    assert rec.category == "budget_exceeded:run_usd" and rec.status == "aborted"
+    assert meter.session_usd > 0, "the spend counts toward the session cap"
+    assert meter.session_tokens > 0
