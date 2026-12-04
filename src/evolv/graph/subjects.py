@@ -65,14 +65,24 @@ def from_result(result: Any) -> list[dict]:
             meta = (item or {}).get("metadata") or {}
             if meta.get("name"):
                 out.append(
-                    subject(item.get("kind", ""), meta["name"], meta.get("namespace", ""),
-                            meta.get("uid", ""))
+                    subject(
+                        item.get("kind", ""),
+                        meta["name"],
+                        meta.get("namespace", ""),
+                        meta.get("uid", ""),
+                    )
                 )
         return out
     meta = result.get("metadata") or {}
     if meta.get("name"):
-        return [subject(result.get("kind", ""), meta["name"], meta.get("namespace", ""),
-                        meta.get("uid", ""))]
+        return [
+            subject(
+                result.get("kind", ""),
+                meta["name"],
+                meta.get("namespace", ""),
+                meta.get("uid", ""),
+            )
+        ]
     return []
 
 
@@ -185,7 +195,9 @@ def normalize_kind(kind: str) -> str:
         )
     if key in SHORT_NAMES:
         return SHORT_NAMES[key]
-    raise UnknownKind(f"unknown object kind {kind!r}; known short names: {sorted(SHORT_NAMES)}")
+    raise UnknownKind(
+        f"unknown object kind {kind!r}; known short names: {sorted(SHORT_NAMES)}"
+    )
 
 
 def supports(cited: list[dict], target: dict | None, rca_resource: str = "") -> bool:
@@ -195,14 +207,19 @@ def supports(cited: list[dict], target: dict | None, rca_resource: str = "") -> 
     if target is None:
         return True  # nothing to compare against; the excerpt check still applies
     want_kind, want_name = target["kind"], target["name"]
-    allowed = {(want_kind, want_name)} | {(k, want_name) for k in OWNER_CHAIN.get(want_kind, ())}
+    allowed = {(want_kind, want_name)} | {
+        (k, want_name) for k in OWNER_CHAIN.get(want_kind, ())
+    }
     if "/" in rca_resource:
         kind, name = rca_resource.split("/", 1)
         allowed.add((KIND_FOR_RESOURCE.get(kind.lower() + "s", kind), name))
     for ref in cited:
         if (ref.get("kind"), ref.get("name")) in allowed:
             return True
-        # A pod whose name starts with its owner's name is that owner's pod.
-        if ref.get("kind") == want_kind and str(ref.get("name", "")).startswith(want_name + "-"):
+        # A Pod whose name starts with its controller's name is that controller's pod,
+        # and the controller is where a fix belongs: a Pod's spec is mostly immutable.
+        if ref.get("kind") in OWNER_CHAIN and str(ref.get("name", "")).startswith(
+            want_name + "-"
+        ):
             return True
     return False

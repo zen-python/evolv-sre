@@ -110,6 +110,10 @@ def render_fix(fix: dict) -> list[str]:
         if fix.get(key):
             out.append(f"{label}:")
             out += [f"    {cmd}" for cmd in fix[key]]
+    if fix.get("risk_note"):
+        out.append(f"> risk {fix.get('risk', 'medium')}: {fix['risk_note']}")
+    for item in fix.get("unchecked") or []:
+        out.append(f"> not checked: {item}")
     if fix.get("numeric_errors"):
         out += [f"> numeric check failed: {e}" for e in fix["numeric_errors"]]
     return out

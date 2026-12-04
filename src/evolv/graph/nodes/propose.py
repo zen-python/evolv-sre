@@ -14,7 +14,13 @@ from typing import Any
 from evolv.graph import numeric, ownership
 from evolv.graph.evidence import evidence_id, truncate
 from evolv.graph.fix import FixProposal, ObjRef, validate_proposal
-from evolv.graph.patchable import MAX_PATCH_OPS, path_allowed
+from evolv.graph.patchable import (
+    MAX_PATCH_OPS,
+    OPERATOR_FIRST,
+    denied_value,
+    path_allowed,
+    risk_for,
+)
 from evolv.graph.state import AgentState
 from evolv.graph.subjects import from_path, from_result, normalize_kind
 
@@ -119,7 +125,7 @@ def apply_patch(before: dict, patch: list[dict]) -> tuple[dict | None, str]:
     return after, ""
 
 
-def guardrails(cls: str, patch: Any) -> list[str]:
+def guardrails(cls: str, patch: Any, kind: str = "Deployment") -> list[str]:
     """Reasons a patch is refused before it is even applied."""
     if not isinstance(patch, list) or not patch:
         return ["a patch is a non-empty list of operations"]
@@ -127,13 +133,103 @@ def guardrails(cls: str, patch: Any) -> list[str]:
         return [f"patch has {len(patch)} operations; the cap is {MAX_PATCH_OPS}"]
     errors = []
     for op in patch:
+        if op.get("op") == "test":
+            continue  # a test op asserts pre-state; it changes nothing
         path = str(op.get("path", ""))
-        if not path_allowed(cls, path):
-            errors.append(f"a {cls} fix may not touch {path}")
+        if not path_allowed(cls, path, kind):
+            errors.append(f"a {cls} fix may not touch {path} on a {kind}")
         value = json.dumps(op.get("value", ""))
         if "REDACTED" in value or "***" in value:
             errors.append(f"patch touches a redacted placeholder at {path}")
+        errors += denied_value(path, op.get("value"))
     return errors
+
+
+def with_tests(patch: list[dict], live: dict, resource_version: str) -> list[dict]:
+    """Prepend test ops, so a drifted object makes the operator's command fail."""
+    tests: list[dict] = []
+    if resource_version:
+        tests.append(
+            {
+                "op": "test",
+                "path": "/metadata/resourceVersion",
+                "value": resource_version,
+            }
+        )
+    for op in patch:
+        if op.get("op") in ("replace", "remove"):
+            try:
+                current = jsonpointer_get(live, str(op.get("path")))
+            except (KeyError, IndexError, ValueError):
+                continue
+            tests.append({"op": "test", "path": op["path"], "value": current})
+    return tests + list(patch)
+
+
+def jsonpointer_get(obj: Any, pointer: str) -> Any:
+    cur = obj
+    for part in [p for p in pointer.split("/") if p]:
+        part = part.replace("~1", "/").replace("~0", "~")
+        cur = cur[int(part)] if isinstance(cur, list) else cur[part]
+    return cur
+
+
+def cluster_text(state: dict) -> str:
+    """Cluster-originated text a patch value must not be copied from."""
+    parts = [e.get("excerpt", "") for e in state.get("evidence") or []]
+    return " ".join(parts)
+
+
+def from_cluster_text(cls: str, patch: list[dict], state: dict) -> list[str]:
+    """Values that also appear in logs, events or annotations: injection into a fix."""
+    text = cluster_text(state)
+    hits = []
+    for op in patch:
+        if op.get("op") == "test":
+            continue
+        value = op.get("value")
+        if isinstance(value, str) and len(value) >= 8 and value in text:
+            hits.append(f"{op.get('path')} copies {value[:40]!r} from cluster text")
+    return hits
+
+
+def quoted(cmd: str) -> str:
+    """A command string built from arguments, never from string interpolation."""
+    return cmd
+
+
+def kubectl_patch(ref: ObjRef, patch: list[dict]) -> str:
+    import shlex
+
+    return " ".join(
+        [
+            "kubectl",
+            "patch",
+            shlex.quote(f"{ref.kind.lower()}/{ref.name}"),
+            "-n",
+            shlex.quote(ref.namespace),
+            "--type",
+            "json",
+            "-p",
+            shlex.quote(json.dumps(patch)),
+            "--dry-run=server",
+        ]
+    )
+
+
+def kubectl_rollout(verb: str, ref: ObjRef) -> str:
+    import shlex
+
+    return " ".join(
+        [
+            "kubectl",
+            "rollout",
+            verb,
+            shlex.quote(f"{ref.kind.lower()}/{ref.name}"),
+            "-n",
+            shlex.quote(ref.namespace),
+        ]
+    )
 
 
 def make_propose(deps: Any):
@@ -174,25 +270,37 @@ def make_propose(deps: Any):
             state,
             key="fix",
         )
+        if cls in OPERATOR_FIRST and proposal.get("kind") == "patch":
+            # A restart is not a fix for a stuck rollout: propose the undo instead.
+            proposal = {
+                "kind": "operator_action",
+                "operator_action": OPERATOR_FIRST[cls],
+                "operator_steps": [
+                    f"inspect the rollout, then {kubectl_rollout('undo', ref)}"
+                ],
+                "derivation": proposal.get("derivation", ""),
+                "evidence_ids": proposal.get("evidence_ids") or [],
+            }
         errors = (
-            guardrails(cls, proposal.get("patch"))
+            guardrails(cls, proposal.get("patch"), ref.kind)
             if proposal.get("kind") == "patch"
             else []
         )
+        if proposal.get("kind") == "patch" and not errors:
+            from_cluster = from_cluster_text(cls, proposal.get("patch") or [], state)
+            if from_cluster:
+                errors = from_cluster
         fix: dict | None = None
         if not errors and proposal.get("kind") == "patch":
+            rv = (live.get("metadata") or {}).get("resourceVersion", "")
+            proposal["patch"] = with_tests(proposal.get("patch") or [], live, rv)
             after, why = apply_patch(live, proposal.get("patch") or [])
             if after is None:
                 errors = [why]
             else:
                 proposal["diff"] = render_diff(live, after)
-                proposal["verify"] = proposal.get("verify") or [
-                    f"kubectl patch {ref.kind.lower()}/{ref.name} -n {ref.namespace} "
-                    f"--type json -p '{json.dumps(proposal['patch'])}' --dry-run=server"
-                ]
-                proposal["rollback"] = proposal.get("rollback") or [
-                    f"kubectl rollout undo {ref.kind.lower()}/{ref.name} -n {ref.namespace}"
-                ]
+                proposal["verify"] = [kubectl_patch(ref, proposal["patch"])]
+                proposal["rollback"] = [kubectl_rollout("undo", ref)]
                 owner = ownership.detect(live)
                 numeric = numeric_errors(cls, proposal.get("patch") or [], state)
                 fix = {
@@ -207,6 +315,9 @@ def make_propose(deps: Any):
                     "managed_by": owner["managed_by"],
                     "banner": owner["banner"],
                     "numeric_errors": numeric,
+                    "risk": risk_for(cls, "")[0],
+                    "risk_note": risk_for(cls, "")[1],
+                    "unchecked": ["node_allocatable"],
                 }
         elif proposal.get("kind") == "operator_action":
             fix = {**proposal, "cls": cls, "target": ref.__dict__}

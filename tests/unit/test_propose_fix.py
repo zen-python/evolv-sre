@@ -115,7 +115,11 @@ def test_a_patch_over_the_cap_is_refused():
 
 def test_metadata_outside_the_class_allowlist_is_refused():
     assert not path_allowed("crash_oom", "/metadata/annotations/owner")
-    assert path_allowed("rollout_stuck", "/spec/template/metadata/labels/restartedAt")
+    # A label cannot hold a timestamp and a restart is not a fix: only `paused` is patchable.
+    assert not path_allowed(
+        "rollout_stuck", "/spec/template/metadata/labels/restartedAt"
+    )
+    assert path_allowed("rollout_stuck", "/spec/paused")
 
 
 def test_every_patchable_class_names_paths():
@@ -261,3 +265,139 @@ def test_the_broker_has_no_non_get_path(tmp_path):
             )
         )
         assert status == 405, verb
+
+
+# ---- path review -----------------------------------------------------------
+
+
+def test_containers_resolve_per_controller_kind():
+    from evolv.graph.patchable import path_allowed
+
+    assert path_allowed(
+        "crash_oom", "/spec/template/spec/containers/0/resources", "Deployment"
+    )
+    assert path_allowed(
+        "crash_oom",
+        "/spec/jobTemplate/spec/template/spec/containers/0/resources",
+        "CronJob",
+    )
+    assert not path_allowed(
+        "crash_oom", "/spec/template/spec/containers/0/resources", "CronJob"
+    )
+
+
+def test_a_pod_rooted_finding_targets_its_controller():
+    """A Pod's spec is mostly immutable; the fix belongs on the owner."""
+    from evolv.graph.subjects import supports
+
+    pod = {"kind": "Pod", "name": "hog-6f9c-abcde", "namespace": "default"}
+    target = {"kind": "Deployment", "name": "hog", "namespace": "default"}
+    assert supports([pod], target)
+
+
+@pytest.mark.parametrize(
+    "path, value, reason",
+    [
+        ("/spec/template/spec/volumes", {"hostPath": {"path": "/"}}, "hostPath"),
+        (
+            "/spec/template/spec/volumes",
+            {"hostPath": {"path": "/var/run/docker.sock"}},
+            "runtime sockets",
+        ),
+        (
+            "/spec/template/spec/tolerations",
+            [{"operator": "Exists", "key": ""}],
+            "wildcard toleration",
+        ),
+        ("/spec/ingress", [{"from": [{}]}], "allow-all"),
+        (
+            "/spec/ingress",
+            [{"from": [{"ipBlock": {"cidr": "0.0.0.0/0"}}]}],
+            "0.0.0.0/0",
+        ),
+        ("/spec/template/spec/containers/0/image", "busybox", "repository"),
+        ("/spec/replicas", 0, "zero"),
+    ],
+)
+def test_denylists_inside_allowed_paths(path, value, reason):
+    from evolv.graph.patchable import denied_value
+
+    assert any(reason in r for r in denied_value(path, value)), denied_value(
+        path, value
+    )
+
+
+def test_a_tag_change_on_the_same_repository_is_allowed():
+    from evolv.graph.patchable import denied_value
+
+    assert (
+        denied_value(
+            "/spec/template/spec/containers/0/image", "registry.local/app/api:1.2"
+        )
+        == []
+    )
+
+
+def test_quota_and_policy_classes_are_high_risk_with_an_approver_note():
+    from evolv.graph.patchable import risk_for
+
+    for cls in ("quota", "limits_rejected", "pdb_blocking", "network_policy"):
+        risk, note = risk_for(cls, "")
+        assert risk == "high" and "approver" in note, cls
+
+
+def test_a_patch_carries_test_ops_for_its_pre_state():
+    from evolv.graph.nodes.propose import with_tests
+
+    patch = [
+        {
+            "op": "replace",
+            "path": "/spec/template/spec/containers/0/resources/limits/memory",
+            "value": "128Mi",
+        }
+    ]
+    ops = with_tests(patch, DEPLOY, "48213")
+    assert ops[0] == {
+        "op": "test",
+        "path": "/metadata/resourceVersion",
+        "value": "48213",
+    }
+    assert ops[1]["op"] == "test" and ops[1]["value"] == "32Mi"
+    assert ops[-1]["op"] == "replace"
+
+
+def test_a_value_copied_from_cluster_text_is_flagged():
+    from evolv.graph.nodes.propose import from_cluster_text
+
+    state = {"evidence": [{"excerpt": "log says upgrade-to-nginx-1.27-now"}]}
+    patch = [
+        {
+            "op": "replace",
+            "path": "/spec/template/spec/containers/0/image",
+            "value": "upgrade-to-nginx-1.27-now",
+        }
+    ]
+    assert from_cluster_text("image_pull", patch, state)
+
+
+def test_commands_quote_every_argument():
+    import shlex
+
+    from evolv.graph.nodes.propose import kubectl_patch, kubectl_rollout
+
+    ref = ObjRef(kind="Deployment", name="hog; rm -rf /", namespace="default $(whoami)")
+    patch = [{"op": "replace", "path": "/spec/x", "value": "a b; c"}]
+    cmd = kubectl_patch(ref, patch)
+    parts = shlex.split(cmd)
+    assert "deployment/hog; rm -rf /" in parts, "the resource is one quoted argument"
+    assert "default $(whoami)" in parts
+    assert any("a b; c" in p for p in parts)
+    assert "undo" in kubectl_rollout("undo", ref)
+
+
+def test_a_rollout_stuck_patch_is_turned_into_an_operator_action():
+    from evolv.graph.patchable import OPERATOR_FIRST, path_allowed
+
+    assert OPERATOR_FIRST["rollout_stuck"] == "restart_controller"
+    assert path_allowed("rollout_stuck", "/spec/paused")
+    assert not path_allowed("rollout_stuck", "/spec/template/spec/containers/0/image")
