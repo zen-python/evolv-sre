@@ -49,8 +49,9 @@ def to_calls(questions: list[dict], evidence: list[dict]) -> tuple[list[dict], l
         seen.add(key)
         if answered(q, evidence):
             continue  # a covering tool already reported on this target
-        calls.append({"tier": "T0", "tool": KIND_TO_TOOL[q["kind"]],
-                      "args": {"target": q["target"]}})
+        calls.append(
+            {"tier": "T0", "tool": KIND_TO_TOOL[q["kind"]], "args": {"target": q["target"]}}
+        )
     return calls, dropped
 
 

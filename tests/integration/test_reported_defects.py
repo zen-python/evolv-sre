@@ -60,15 +60,11 @@ def test_u3_a_citation_must_concern_the_rca_target():
             "tool_call_id": "t",
             "excerpt": "deploy/checkout crash_oom OOMkilled",
             "sha": "aaaa",
-            "subjects": [
-                {"kind": "Deployment", "name": "checkout", "namespace": "default"}
-            ],
+            "subjects": [{"kind": "Deployment", "name": "checkout", "namespace": "default"}],
         }
     ]
     errors = validate_rca(rca, unrelated)
-    assert any(
-        "subject" in e for e in errors
-    ), f"cited evidence is about another object: {errors}"
+    assert any("subject" in e for e in errors), f"cited evidence is about another object: {errors}"
 
 
 def test_u4_a_sandbox_run_appears_in_tools_used():
@@ -86,12 +82,8 @@ def test_u4_a_sandbox_run_appears_in_tools_used():
         def __init__(self, tmp: Path) -> None:
             self.audit = AuditLog(tmp / "audit.jsonl")
             # What the broker records when sandboxed code calls it.
-            self.audit.write(
-                "broker.request", run_id="run-u4", path="/apis/netpol", tool="sandbox"
-            )
-            self.audit.write(
-                "broker.result", run_id="run-u4", path="/apis/netpol", status=200
-            )
+            self.audit.write("broker.request", run_id="run-u4", path="/apis/netpol", tool="sandbox")
+            self.audit.write("broker.result", run_id="run-u4", path="/apis/netpol", status=200)
 
     import asyncio
     import tempfile
@@ -104,9 +96,7 @@ def test_u4_a_sandbox_run_appears_in_tools_used():
         "steps": 7,
     }
     out = asyncio.run(make_report(deps)(state))
-    assert out["rca"]["tools_used"] != [
-        "triage snapshot only"
-    ], "the model's claim survived"
+    assert out["rca"]["tools_used"] != ["triage snapshot only"], "the model's claim survived"
     assert "sandbox" in out["rca"]["tools_used"], out["rca"]["tools_used"]
 
 
@@ -133,9 +123,7 @@ def _u6_rca() -> dict:
     return {
         **RCA,
         "evidence_ids": ["E1"],
-        "suggested_fix": {
-            "description": "consider raising the limit, usage may be high"
-        },
+        "suggested_fix": {"description": "consider raising the limit, usage may be high"},
         "open_questions": [
             {
                 "kind": "metrics",
@@ -160,9 +148,9 @@ async def test_u6_with_budget_the_open_question_routes_back_to_work():
     # validate_findings decides routing: an answerable question is work, not a verdict.
     assert out["validation_errors"], "an answerable question is not a conclusion"
     assert out["rca"]["answerable_questions"] == 1
-    assert route_after_validate(
-        {**out, "repair_attempts": 0, "next_calls": [{"tool": "x"}]}
-    ) == ("execute_tools")
+    assert route_after_validate({**out, "repair_attempts": 0, "next_calls": [{"tool": "x"}]}) == (
+        "execute_tools"
+    )
 
 
 async def test_u6_without_budget_it_ends_at_a_named_status():

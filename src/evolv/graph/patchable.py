@@ -11,6 +11,9 @@ Spec v3.1 §5.2 and the PR #15 review. Two layers:
 
 from __future__ import annotations
 
+import json
+import re
+
 MAX_PATCH_OPS = 12
 
 # Class -> path prefixes, relative to the object. `*` matches one path segment (a
@@ -77,9 +80,7 @@ OPERATOR_FIRST: dict[str, str] = {
 }
 
 # Classes whose fix changes policy someone else owns: always high risk, approver needed.
-APPROVER_REQUIRED = frozenset(
-    {"quota", "limits_rejected", "pdb_blocking", "network_policy"}
-)
+APPROVER_REQUIRED = frozenset({"quota", "limits_rejected", "pdb_blocking", "network_policy"})
 
 # Container-spec roots by controller kind. A Pod's own spec is mostly immutable, so a
 # Pod-rooted finding is resolved to its owning controller before a patch is proposed.
@@ -116,7 +117,7 @@ def path_allowed(cls: str, path: str, kind: str = "Deployment") -> bool:
     return False
 
 
-def denied_value(path: str, value: object) -> list[str]:
+def denied_value(path: str, value: object, before: object = None) -> list[str]:
     """Denylists inside allowed paths: edits that remove a control, not a fault."""
     import json
 
@@ -127,30 +128,28 @@ def denied_value(path: str, value: object) -> list[str]:
             reasons.append("hostPath volumes are never proposed: they mount the node")
         if "docker.sock" in text or "containerd.sock" in text or "/var/run/" in text:
             reasons.append("container runtime sockets are never mounted")
-    if (
-        path.endswith("/tolerations")
-        and "Exists" in text
-        and '"key": ""' in text.replace(" ", " ")
-    ):
+    if path.endswith("/tolerations") and "Exists" in text and '"key": ""' in text.replace(" ", " "):
         reasons.append("a wildcard toleration removes scheduling constraints")
     if path.startswith("/spec/ingress") or path.startswith("/spec/egress"):
         compact = "".join(text.split())
-        if (
-            '"from":[{}]' in compact
-            or '"to":[{}]' in compact
-            or compact in ("[{}]", "{}")
-        ):
+        if '"from":[{}]' in compact or '"to":[{}]' in compact or compact in ("[{}]", "{}"):
             reasons.append("an allow-all network policy rule removes the control")
         if "0.0.0.0/0" in text:
             reasons.append("a 0.0.0.0/0 rule allows every source or destination")
     if path.endswith("/image"):
-        # A tag or digest change keeps the registry and repository; a bare repository
-        # (no tag, no digest) changes which image is pulled, which is not a fix.
-        has_tag = ":" in text.rsplit("/", 1)[-1]
-        if "@" not in text and not has_tag:
+        # Only the tag or digest may change: a different registry or repository pulls a
+        # different image, which is not a fix for a pull failure.
+        if before is not None and image_repo(str(before)) != image_repo(str(value)):
             reasons.append(
-                "an image fix changes the tag or digest, never the repository"
+                "an image fix keeps the registry and repository; only the tag or digest may "
+                "change (a repository change is high risk and needs an approver)"
             )
+        elif not image_repo(str(value)):
+            reasons.append("an image value must name a repository")
+        elif ":latest" in text:
+            reasons.append("warning: :latest is not reproducible; pin a tag or digest")
+    if path.endswith("/env"):
+        reasons += _env_reasons(path, value, before)
     if path.endswith("/replicas"):
         try:
             n = int(value)  # type: ignore[arg-type]
@@ -162,10 +161,95 @@ def denied_value(path: str, value: object) -> list[str]:
     return reasons
 
 
-def risk_for(cls: str, path: str) -> tuple[str, str]:
-    """(risk, note) for a class's proposal. Policy changes are high risk."""
+_RISK_RANK = {"low": 0, "medium": 1, "high": 2}
+
+
+def risk_for(
+    cls: str, path: str = "", before: object = None, after: object = None
+) -> tuple[str, str]:
+    """(risk, note) for a class's proposal, raised when a quantity goes up unchecked.
+
+    An increase in memory, CPU or replicas while node allocatable is unread is not a
+    low-risk edit: the node may not have room. A *decrease* of a limit is a possible
+    new OOM, which is worth saying out loud even though it shrinks the request.
+    """
+    risk, note = "low", ""
     if cls in APPROVER_REQUIRED:
-        return "high", "changes policy someone else owns: an approver must confirm"
-    if cls == "image_pull":
-        return "medium", "an image change needs a pull from the registry"
-    return "low", ""
+        risk, note = "high", "changes policy someone else owns: an approver must confirm"
+    elif cls == "image_pull":
+        risk, note = "medium", "an image change needs a pull from the registry"
+
+    direction = quantity_direction(path, before, after)
+    if direction == "increase":
+        risk = _raise(risk, "medium")
+        note = (note + "; " if note else "") + (
+            "a resource increase whose node allocatable was not checked"
+        )
+    elif direction == "decrease" and str(path).endswith(
+        ("/limits", "/limits/memory", "/limits/cpu")
+    ):
+        risk = _raise(risk, "medium")
+        note = (note + "; " if note else "") + (
+            "a lower limit can be a new OOM; check observed peak before applying"
+        )
+    return risk, note
+
+
+def _raise(current: str, floor: str) -> str:
+    return floor if _RISK_RANK[floor] > _RISK_RANK[current] else current
+
+
+def quantity_direction(path: str, before: object, after: object) -> str:
+    """increase, decrease or '' for a numeric path; unparseable values are ''."""
+    if not any(str(path).endswith(k) for k in ("memory", "cpu", "replicas")):
+        return ""
+    try:
+        from evolv.graph.numeric import parse_quantity
+
+        old, new = parse_quantity(before), parse_quantity(after)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return ""
+    if new > old:
+        return "increase"
+    return "decrease" if new < old else ""
+
+
+def image_repo(image: str) -> str:
+    """The registry and repository of an image reference, without tag or digest."""
+    name = image.split("@", 1)[0]
+    head, _, last = name.rpartition("/")
+    if ":" in last:
+        last = last.split(":", 1)[0]
+    return f"{head}/{last}" if head else last
+
+
+_SECRETISH = re.compile(r"(?i)(secret|token|password|passwd|key|credential|apikey|api_key)")
+
+
+def _env_reasons(path: str, value: object, before: object) -> list[str]:
+    """An env patch is the one path that can quietly point a workload at a Secret."""
+    entries = value if isinstance(value, list) else [value]
+    previous = before if isinstance(before, list) else ([] if before is None else [before])
+    existing_refs = {
+        json.dumps({k: v for k, v in (e.get("valueFrom") or {}).items()}, sort_keys=True)
+        for e in previous
+        if isinstance(e, dict)
+    }
+    reasons: list[str] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            reasons.append("an env entry must be an object")
+            continue
+        name = str(entry.get("name", ""))
+        if _SECRETISH.search(name):
+            reasons.append(f"env {name!r} looks like a credential; it is not ours to set")
+        source = entry.get("valueFrom")
+        if source is None:
+            continue
+        key = json.dumps(source, sort_keys=True)
+        if key not in existing_refs:
+            reasons.append(
+                f"env {name!r} introduces a new valueFrom reference; only one that "
+                "already existed may be patched"
+            )
+    return reasons

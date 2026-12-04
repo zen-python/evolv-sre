@@ -22,9 +22,7 @@ def _t1_rca(deps):
 
 def plan_without_gap():
     return {
-        "hypotheses": [
-            {"statement": "policy present", "falsifying_check": "list policies"}
-        ],
+        "hypotheses": [{"statement": "policy present", "falsifying_check": "list policies"}],
         "next_calls": [
             {
                 "tier": "T1",
@@ -78,9 +76,7 @@ async def test_full_run_with_promotion_and_second_run_uses_tool(tmp_path, monkey
     assert "# edited" in out["__interrupt__"][0].value["diff"]
     assert deps.registry.scan() == {}
 
-    out = await graph.ainvoke(
-        Command(resume={"action": "approve", "approver": "alice"}), cfg
-    )
+    out = await graph.ainvoke(Command(resume={"action": "approve", "approver": "alice"}), cfg)
     assert out["rca"]["status"] == "conclusive"
     assert out["rca"]["root_cause"]["cls"] == "network_policy"
     assert "list_network_policies" in deps.registry.scan()
@@ -120,12 +116,8 @@ async def test_reject_writes_nothing(tmp_path, monkeypatch):
     deps = FakeRuntime(tmp_path, _llm())
     graph = build_graph(deps, checkpointer=deps.checkpointer)
     cfg = {"configurable": {"thread_id": "fp-minikube:t3"}}
-    await graph.ainvoke(
-        {"context": "minikube", "namespace": "default", "symptom": "timeouts"}, cfg
-    )
-    out = await graph.ainvoke(
-        Command(resume={"action": "reject", "note": "not generic"}), cfg
-    )
+    await graph.ainvoke({"context": "minikube", "namespace": "default", "symptom": "timeouts"}, cfg)
+    out = await graph.ainvoke(Command(resume={"action": "reject", "note": "not generic"}), cfg)
     assert deps.registry.scan() == {}
     assert out["review_decision"]["action"] == "reject"
     assert not any(r["event"] == "tool.promoted" for r in deps.audit.records())
@@ -136,9 +128,7 @@ async def test_tampered_tool_is_refused_after_promotion(tmp_path, monkeypatch):
     deps = FakeRuntime(tmp_path, _llm())
     graph = build_graph(deps, checkpointer=deps.checkpointer)
     cfg = {"configurable": {"thread_id": "fp-minikube:t4"}}
-    await graph.ainvoke(
-        {"context": "minikube", "namespace": "default", "symptom": "x"}, cfg
-    )
+    await graph.ainvoke({"context": "minikube", "namespace": "default", "symptom": "x"}, cfg)
     await graph.ainvoke(Command(resume={"action": "approve"}), cfg)
     run_py = tmp_path / "tools" / "list_network_policies" / "run.py"
     run_py.write_text(run_py.read_text() + "print('pwned')\n")

@@ -12,11 +12,7 @@ DEPLOY = {
     "metadata": {"name": "hog", "namespace": "default", "resourceVersion": "48213"},
     "spec": {
         "template": {
-            "spec": {
-                "containers": [
-                    {"name": "hog", "resources": {"limits": {"memory": "32Mi"}}}
-                ]
-            }
+            "spec": {"containers": [{"name": "hog", "resources": {"limits": {"memory": "32Mi"}}}]}
         }
     },
 }
@@ -29,9 +25,7 @@ PATCH = [
 ]
 
 
-@pytest.mark.parametrize(
-    "cls", ["crash_oom", "image_pull", "network_selector", "probe"]
-)
+@pytest.mark.parametrize("cls", ["crash_oom", "image_pull", "network_selector", "probe"])
 def test_the_live_path_names_the_object(cls):
     ref = ObjRef(
         kind={
@@ -51,25 +45,19 @@ def test_a_patch_applies_to_the_live_copy_and_the_diff_is_code_generated():
     after, why = apply_patch(DEPLOY, PATCH)
     assert after is not None, why
     assert (
-        after["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"][
-            "memory"
-        ]
+        after["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["memory"]
         == "128Mi"
     )
     diff = render_diff(DEPLOY, after)
     assert "-            memory: 32Mi" in diff and "+            memory: 128Mi" in diff
     assert (
-        DEPLOY["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"][
-            "memory"
-        ]
+        DEPLOY["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["memory"]
         == "32Mi"
     ), "the live copy is never mutated"
 
 
 def test_a_patch_that_does_not_apply_is_refused():
-    after, why = apply_patch(
-        DEPLOY, [{"op": "replace", "path": "/spec/nope", "value": 1}]
-    )
+    after, why = apply_patch(DEPLOY, [{"op": "replace", "path": "/spec/nope", "value": 1}])
     assert after is None and "does not apply" in why
 
 
@@ -116,9 +104,7 @@ def test_a_patch_over_the_cap_is_refused():
 def test_metadata_outside_the_class_allowlist_is_refused():
     assert not path_allowed("crash_oom", "/metadata/annotations/owner")
     # A label cannot hold a timestamp and a restart is not a fix: only `paused` is patchable.
-    assert not path_allowed(
-        "rollout_stuck", "/spec/template/metadata/labels/restartedAt"
-    )
+    assert not path_allowed("rollout_stuck", "/spec/template/metadata/labels/restartedAt")
     assert path_allowed("rollout_stuck", "/spec/paused")
 
 
@@ -151,9 +137,7 @@ def _patch_fix() -> FixProposal:
     return FixProposal(
         kind="patch",
         cls="crash_oom",
-        target=ObjRef(
-            kind="Deployment", name="hog", namespace="default", resource_version="48213"
-        ),
+        target=ObjRef(kind="Deployment", name="hog", namespace="default", resource_version="48213"),
         patch_type="json_patch",
         patch=PATCH,
         derivation="peak 31Mi at kill, 4x headroom [E1]",
@@ -173,9 +157,7 @@ def test_without_a_fix_the_run_stays_likely():
 
 
 def test_a_patch_without_a_live_version_stays_likely():
-    bad = _patch_fix().model_copy(
-        update={"target": ObjRef(kind="Deployment", name="hog")}
-    )
+    bad = _patch_fix().model_copy(update={"target": ObjRef(kind="Deployment", name="hog")})
     status, reasons = resolve_status(_rca(), EVIDENCE, {}, bad)
     assert status == "likely" and "proposal_invalid" in reasons
 
@@ -202,9 +184,7 @@ def test_argocd_ownership_is_named():
 
     obj = {
         "metadata": {
-            "annotations": {
-                "argocd.argoproj.io/tracking-id": "web:apps/Deployment:default/web"
-            }
+            "annotations": {"argocd.argoproj.io/tracking-id": "web:apps/Deployment:default/web"}
         }
     }
     assert detect(obj)["managed_by"] == "argocd"
@@ -251,9 +231,7 @@ def test_the_broker_has_no_non_get_path(tmp_path):
     from evolv.security.audit import AuditLog
 
     audit = AuditLog(tmp_path / "a.jsonl")
-    broker = Broker(
-        BrokerConfig(server="https://example.invalid"), None, audit, run_id="r"
-    )
+    broker = Broker(BrokerConfig(server="https://example.invalid"), None, audit, run_id="r")
     for verb in ("POST", "PUT", "PATCH", "DELETE"):
         status, _h, _b = asyncio.run(
             broker.handle(
@@ -273,17 +251,13 @@ def test_the_broker_has_no_non_get_path(tmp_path):
 def test_containers_resolve_per_controller_kind():
     from evolv.graph.patchable import path_allowed
 
-    assert path_allowed(
-        "crash_oom", "/spec/template/spec/containers/0/resources", "Deployment"
-    )
+    assert path_allowed("crash_oom", "/spec/template/spec/containers/0/resources", "Deployment")
     assert path_allowed(
         "crash_oom",
         "/spec/jobTemplate/spec/template/spec/containers/0/resources",
         "CronJob",
     )
-    assert not path_allowed(
-        "crash_oom", "/spec/template/spec/containers/0/resources", "CronJob"
-    )
+    assert not path_allowed("crash_oom", "/spec/template/spec/containers/0/resources", "CronJob")
 
 
 def test_a_pod_rooted_finding_targets_its_controller():
@@ -315,26 +289,20 @@ def test_a_pod_rooted_finding_targets_its_controller():
             [{"from": [{"ipBlock": {"cidr": "0.0.0.0/0"}}]}],
             "0.0.0.0/0",
         ),
-        ("/spec/template/spec/containers/0/image", "busybox", "repository"),
         ("/spec/replicas", 0, "zero"),
     ],
 )
 def test_denylists_inside_allowed_paths(path, value, reason):
     from evolv.graph.patchable import denied_value
 
-    assert any(reason in r for r in denied_value(path, value)), denied_value(
-        path, value
-    )
+    assert any(reason in r for r in denied_value(path, value)), denied_value(path, value)
 
 
 def test_a_tag_change_on_the_same_repository_is_allowed():
     from evolv.graph.patchable import denied_value
 
     assert (
-        denied_value(
-            "/spec/template/spec/containers/0/image", "registry.local/app/api:1.2"
-        )
-        == []
+        denied_value("/spec/template/spec/containers/0/image", "registry.local/app/api:1.2") == []
     )
 
 
@@ -401,3 +369,34 @@ def test_a_rollout_stuck_patch_is_turned_into_an_operator_action():
     assert OPERATOR_FIRST["rollout_stuck"] == "restart_controller"
     assert path_allowed("rollout_stuck", "/spec/paused")
     assert not path_allowed("rollout_stuck", "/spec/template/spec/containers/0/image")
+
+
+def test_a_registry_or_repository_change_is_denied():
+    from evolv.graph.patchable import denied_value
+
+    path = "/spec/template/spec/containers/0/image"
+    assert denied_value(path, "other.io/app/api:1.2", "registry.local/app/api:1.1")
+    assert denied_value(path, "registry.local/other/api:1.1", "registry.local/app/api:1.1")
+    assert denied_value(path, "registry.local/app/api:1.2", "registry.local/app/api:1.1") == []
+    assert (
+        denied_value(path, "registry.local/app/api@sha256:abc", "registry.local/app/api:1.1") == []
+    )
+
+
+def test_latest_is_a_warning():
+    from evolv.graph.patchable import denied_value
+
+    path = "/spec/template/spec/containers/0/image"
+    assert any(":latest" in r for r in denied_value(path, "app/api:latest", "app/api:1.0"))
+
+
+def test_test_ops_do_not_count_toward_the_cap():
+    from evolv.graph.nodes.propose import guardrails
+
+    changes = [
+        {"op": "replace", "path": "/spec/template/spec/containers/0/resources", "value": {}}
+        for _ in range(12)
+    ]
+    tests = [{"op": "test", "path": f"/spec/x{i}", "value": 1} for i in range(12)]
+    assert guardrails("crash_oom", tests + changes) == []
+    assert guardrails("crash_oom", [*changes, changes[0]]), "thirteen changes still hits the cap"

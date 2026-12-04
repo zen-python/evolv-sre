@@ -38,5 +38,8 @@ def test_client_certificates_come_from_the_context_user(tmp_path, monkeypatch):
     monkeypatch.setenv("KUBECONFIG", str(tmp_path / "config"))
     (tmp_path / "config").write_text("")
     cfg = _cfg(tmp_path, {}, {"client-certificate": "client.crt", "client-key": "client.key"})
-    assert client_cert_for("ctx", cfg) == (str(tmp_path / "client.crt"), str(tmp_path / "client.key"))
+    assert client_cert_for("ctx", cfg) == (
+        str(tmp_path / "client.crt"),
+        str(tmp_path / "client.key"),
+    )
     assert client_cert_for("ctx", _cfg(tmp_path, {})) is None

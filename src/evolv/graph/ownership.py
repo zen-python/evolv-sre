@@ -21,10 +21,7 @@ def detect(obj: dict) -> dict:
             "patch will be reverted",
         }
     tracked = "argocd.argoproj.io/tracking-id" in ann
-    labelled = (
-        labels.get("app.kubernetes.io/instance")
-        and "argocd.argoproj.io/instance" in labels
-    )
+    labelled = labels.get("app.kubernetes.io/instance") and "argocd.argoproj.io/instance" in labels
     if tracked or labelled:
         app = ann.get("argocd.argoproj.io/tracking-id") or labels.get(
             "argocd.argoproj.io/instance", "?"

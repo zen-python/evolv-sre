@@ -43,9 +43,7 @@ def test_the_k8s_ro_client_path_is_get_only(tmp_path):
     try:
         from evolv.sandbox.k8s_ro import _TcpHTTPConnection
 
-        conn = _TcpHTTPConnection(
-            f"http://127.0.0.1:{server.server_port}", "cap", tool="pods_list"
-        )
+        conn = _TcpHTTPConnection(f"http://127.0.0.1:{server.server_port}", "cap", tool="pods_list")
         status, body = conn.request("/api/v1/pods")
         assert status == 200 and b"items" in body
     finally:
@@ -69,4 +67,20 @@ def test_the_pinned_mcp_server_registers_no_mutating_tool():
     """v3 definition of done: the baseline server registers no mutating tool."""
     raise AssertionError(
         "start EVOLV_MCP_COMMAND, list its tools, assert is_read_only() for every one"
+    )
+
+
+@pytest.mark.live
+@pytest.mark.skip(reason="needs agent-lab: skipped: needs agent-lab")
+def test_resource_version_test_op_against_a_drifted_object():
+    """Record what the API server says about a `test` op on metadata.resourceVersion.
+
+    Until this runs, the report says the resourceVersion guard is unverified. If the
+    server rejects the test op, the guard becomes a merge patch carrying
+    metadata.resourceVersion, which the server conflict-checks.
+    """
+    raise AssertionError(
+        'kubectl patch deploy/x -n default --type json -p \'[{"op":"test",'
+        '"path":"/metadata/resourceVersion","value":"<stale>"}]\' --dry-run=server; '
+        "record the status and message"
     )

@@ -17,8 +17,7 @@ def _broker_requests(deps, run_id: str | None = None) -> list[dict]:
     return [
         r
         for r in deps.audit.records()
-        if r.get("event") == "broker.request"
-        and (run_id is None or r.get("run_id") == run_id)
+        if r.get("event") == "broker.request" and (run_id is None or r.get("run_id") == run_id)
     ]
 
 
@@ -44,12 +43,11 @@ async def test_tool_calls_and_sandbox_runs_match_the_audit(tmp_path, monkeypatch
     # tool_calls counts every tool, a promoted tool being a sandbox run of its own.
     assert deps.meter.sandbox_runs == deps.sandbox_calls
     assert (
-        deps.meter.tool_calls
-        == len(deps.t0_calls) + len(deps.promoted_calls) + deps.sandbox_calls
+        deps.meter.tool_calls == len(deps.t0_calls) + len(deps.promoted_calls) + deps.sandbox_calls
     )
-    assert (
-        len(_broker_requests(deps)) == deps.meter.tool_calls
-    ), f"audit {len(_broker_requests(deps))} requests vs meter {deps.meter.tool_calls} calls"
+    assert len(_broker_requests(deps)) == deps.meter.tool_calls, (
+        f"audit {len(_broker_requests(deps))} requests vs meter {deps.meter.tool_calls} calls"
+    )
 
 
 async def test_a_failing_tool_is_still_counted(tmp_path):
@@ -111,9 +109,7 @@ def test_the_real_runtime_meters_each_broker_request_once(tmp_path, monkeypatch)
                 None,
             )
             assert len(_broker_requests(rt, rt.run_id)) == 1
-            assert (
-                rt.meter.tool_calls == 0
-            ), "the meter is fed by call_tool, not by the broker"
+            assert rt.meter.tool_calls == 0, "the meter is fed by call_tool, not by the broker"
             rt.meter.tool("nodes")
             assert rt.meter.tool_calls == len(_broker_requests(rt, rt.run_id))
         finally:
@@ -136,9 +132,7 @@ async def test_the_broker_writes_ahead_and_records_the_result(tmp_path):
     from evolv.security.audit import AuditLog
 
     audit = AuditLog(tmp_path / "a.jsonl")
-    broker = Broker(
-        BrokerConfig(server="https://example.invalid"), None, audit, run_id="r"
-    )
+    broker = Broker(BrokerConfig(server="https://example.invalid"), None, audit, run_id="r")
 
     async def boom(path, tool=None):
         raise RuntimeError("connection reset")
@@ -151,9 +145,7 @@ async def test_the_broker_writes_ahead_and_records_the_result(tmp_path):
     except RuntimeError:
         pass
     events = [r["event"] for r in audit.records()]
-    assert (
-        events.count("broker.request") == 1
-    ), "the attempt is recorded before it happens"
+    assert events.count("broker.request") == 1, "the attempt is recorded before it happens"
     assert "broker.result" not in events, "no result line when no result arrived"
 
 
@@ -163,16 +155,12 @@ async def test_a_denied_request_is_recorded(tmp_path):
     from evolv.security.audit import AuditLog
 
     audit = AuditLog(tmp_path / "b.jsonl")
-    broker = Broker(
-        BrokerConfig(server="https://example.invalid"), None, audit, run_id="r"
-    )
+    broker = Broker(BrokerConfig(server="https://example.invalid"), None, audit, run_id="r")
     for method, path in (
         ("POST", "/api/v1/nodes"),
         ("GET", "/api/v1/namespaces/default/secrets"),
     ):
-        await broker.handle(
-            method, path, {"x-capability": broker.cfg.capability}, b"", None
-        )
+        await broker.handle(method, path, {"x-capability": broker.cfg.capability}, b"", None)
     denied = [r for r in audit.records() if r["event"] == "broker.denied"]
     assert [d["method"] for d in denied] == ["POST", "GET"]
     assert denied[0]["status"] == 405 and denied[1]["status"] == 403
@@ -185,9 +173,7 @@ async def test_an_unwritable_audit_refuses_the_request(tmp_path, monkeypatch):
     from evolv.security.audit import AuditLog
 
     audit = AuditLog(tmp_path / "c.jsonl")
-    broker = Broker(
-        BrokerConfig(server="https://example.invalid"), None, audit, run_id="r"
-    )
+    broker = Broker(BrokerConfig(server="https://example.invalid"), None, audit, run_id="r")
     forwarded = []
 
     async def forward(path, tool=None):
@@ -213,9 +199,7 @@ async def test_a_t0_call_is_audited_even_though_it_bypasses_the_broker(tmp_path)
     from evolv.tools.mcp_client import BaselineTools, McpServerConfig
 
     audit = AuditLog(tmp_path / "mcp.jsonl")
-    tools = BaselineTools(
-        McpServerConfig(command="fake", args=[]), audit=audit, run_id="r"
-    )
+    tools = BaselineTools(McpServerConfig(command="fake", args=[]), audit=audit, run_id="r")
 
     class _Tool:
         async def ainvoke(self, args):
@@ -239,9 +223,7 @@ async def test_a_failing_t0_call_is_audited_too(tmp_path):
     from evolv.tools.mcp_client import BaselineTools, McpServerConfig
 
     audit = AuditLog(tmp_path / "mcp2.jsonl")
-    tools = BaselineTools(
-        McpServerConfig(command="fake", args=[]), audit=audit, run_id="r"
-    )
+    tools = BaselineTools(McpServerConfig(command="fake", args=[]), audit=audit, run_id="r")
 
     class _Tool:
         async def ainvoke(self, args):

@@ -31,22 +31,33 @@ class _Pinned(FakeRuntime):
 def _scripted() -> FakeLLM:
     """A plan the fake cluster answers, so the run ends conclusive and in budget."""
     plan = {
-        "hypotheses": [{"statement": "a default-deny policy drops web traffic",
-                        "falsifying_check": "list the namespace's NetworkPolicies"}],
+        "hypotheses": [
+            {
+                "statement": "a default-deny policy drops web traffic",
+                "falsifying_check": "list the namespace's NetworkPolicies",
+            }
+        ],
         "next_calls": [],
     }
     rca = {
         **conclusive_rca(),
-        "root_cause": {"cls": "network_policy", "resource": "networkpolicies/default-deny",
-                       "detail": "default-deny has no allow rule"},
+        "root_cause": {
+            "cls": "network_policy",
+            "resource": "networkpolicies/default-deny",
+            "detail": "default-deny has no allow rule",
+        },
         "evidence_ids": [SCRIPT_EVIDENCE],
     }
-    return FakeLLM({
-        "Return only a JSON object:\n{\"hypotheses\"": [plan],
-        "Write a single Python script": [{"name": "list_network_policies", "code": NETPOL_SCRIPT}],
-        "Return JSON only, matching this schema": [rca],
-        "": [rca] * 10,
-    })
+    return FakeLLM(
+        {
+            'Return only a JSON object:\n{"hypotheses"': [plan],
+            "Write a single Python script": [
+                {"name": "list_network_policies", "code": NETPOL_SCRIPT}
+            ],
+            "Return JSON only, matching this schema": [rca],
+            "": [rca] * 10,
+        }
+    )
 
 
 async def test_a_recorded_run_replays_and_scores(tmp_path):

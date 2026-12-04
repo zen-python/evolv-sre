@@ -2,9 +2,13 @@ from evolv.memory.runbooks import Runbook, SqliteRunbookStore, as_hint, signatur
 
 
 def rb(**kw):
-    base = dict(cluster_fp="fp1", signature=signature("Pod", "CrashLoopBackOff", "oom"),
-                symptom="pods crashloop in payments", root_cause_class="crash_oom",
-                evidence_summary="last state OOMKilled exit 137")
+    base = dict(
+        cluster_fp="fp1",
+        signature=signature("Pod", "CrashLoopBackOff", "oom"),
+        symptom="pods crashloop in payments",
+        root_cause_class="crash_oom",
+        evidence_summary="last state OOMKilled exit 137",
+    )
     base.update(kw)
     return Runbook(**base)
 
@@ -23,9 +27,14 @@ def test_persists_across_instances(tmp_path):
 def test_exact_signature_first_then_bm25(tmp_path):
     store = SqliteRunbookStore(tmp_path / "rb.db")
     store.upsert(rb())
-    store.upsert(rb(signature=signature("Deployment", "ProgressDeadlineExceeded", "rollout"),
-                    symptom="image pull backoff", root_cause_class="image_pull",
-                    evidence_summary="ErrImagePull bad tag"))
+    store.upsert(
+        rb(
+            signature=signature("Deployment", "ProgressDeadlineExceeded", "rollout"),
+            symptom="image pull backoff",
+            root_cause_class="image_pull",
+            evidence_summary="ErrImagePull bad tag",
+        )
+    )
     exact = store.retrieve("fp1", signature("Pod", "CrashLoopBackOff", "oom"), "anything")
     assert exact[0].root_cause_class == "crash_oom"
     fuzzy = store.retrieve("fp1", "nope|none", "image pull backoff")

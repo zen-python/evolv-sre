@@ -1,17 +1,12 @@
 repos:
-  # Python formatter
-  - repo: https://github.com/psf/black
-    rev: 26.3.1
+  # Ruff is the single source of truth for Python formatting and import order, so the
+  # two can never disagree again (isort and ruff ordered `tests` imports differently).
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.14.3
     hooks:
-      - id: black
-        language_version: python3
-
-  # Python import sorter
-  - repo: https://github.com/pycqa/isort
-    rev: 9.0.0a3
-    hooks:
-      - id: isort
-        args: ["--profile", "black"]
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
 
   # Prettier (JS, CSS, JSON, YAML, MD)
   - repo: https://github.com/pre-commit/mirrors-prettier

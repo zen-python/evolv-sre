@@ -10,12 +10,7 @@ from evolv.graph.triage import TAXONOMY
 
 
 def _docs() -> list[dict]:
-    return [
-        doc
-        for path in scenarios()
-        for doc in yaml.safe_load_all(path.read_text())
-        if doc
-    ]
+    return [doc for path in scenarios() for doc in yaml.safe_load_all(path.read_text()) if doc]
 
 
 def _pods(ns: str) -> list[dict]:
@@ -23,7 +18,10 @@ def _pods(ns: str) -> list[dict]:
         d
         for d in _docs()
         if d.get("kind") == "Pod"
-        or (d.get("kind") in ("Deployment", "StatefulSet", "DaemonSet") and d["metadata"].get("namespace") == ns)
+        or (
+            d.get("kind") in ("Deployment", "StatefulSet", "DaemonSet")
+            and d["metadata"].get("namespace") == ns
+        )
     ]
 
 
@@ -48,7 +46,9 @@ def test_cleanup_passes_the_verb_before_its_flags(monkeypatch):
         returncode = 0
         stdout = stderr = ""
 
-    monkeypatch.setattr(chaos, "_kubectl", lambda ctx, *args, stdin=None: calls.append(args) or Done())
+    monkeypatch.setattr(
+        chaos, "_kubectl", lambda ctx, *args, stdin=None: calls.append(args) or Done()
+    )
     chaos.clean_chaos("ctx")
     assert calls and all(a[0] == "delete" for a in calls), calls
 
@@ -69,9 +69,15 @@ def test_target_namespace_is_created_by_the_fixture():
 def test_target_labels_exist_on_the_workload_pods():
     for entry in expected():
         key, value = entry["target_contains"].split("=")
-        pods = [d for d in _pods(entry["namespace"]) if d["metadata"].get("namespace") == entry["namespace"]]
+        pods = [
+            d
+            for d in _pods(entry["namespace"])
+            if d["metadata"].get("namespace") == entry["namespace"]
+        ]
         assert pods, entry
-        assert any((d["spec"]["template"]["metadata"].get("labels") or {}).get(key) == value for d in pods), entry
+        assert any(
+            (d["spec"]["template"]["metadata"].get("labels") or {}).get(key) == value for d in pods
+        ), entry
 
 
 def test_every_document_names_a_chaos_namespace():
@@ -85,7 +91,9 @@ def test_every_document_names_a_chaos_namespace():
 
 def test_guard_refuses_a_foreign_namespace(tmp_path: Path):
     path = tmp_path / "evil.yaml"
-    path.write_text(yaml.safe_dump({"kind": "Pod", "metadata": {"namespace": "kube-system", "name": "x"}}))
+    path.write_text(
+        yaml.safe_dump({"kind": "Pod", "metadata": {"namespace": "kube-system", "name": "x"}})
+    )
     try:
         _guard(path)
     except ValueError as exc:

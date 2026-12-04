@@ -45,18 +45,11 @@ def make_validate(deps: Any):
         evidence = state.get("evidence", [])
         errors = validate_rca(rca, evidence)
         # Structured questions only: a kind we can map to a tool, or it is dropped.
-        calls, dropped = questions_mod.to_calls(
-            rca.get("open_questions") or [], evidence
-        )
-        open_questions = [
-            q.get("question") for q in rca.get("open_questions") or [] if q
-        ]
+        calls, dropped = questions_mod.to_calls(rca.get("open_questions") or [], evidence)
+        open_questions = [q.get("question") for q in rca.get("open_questions") or [] if q]
         rca["dropped_questions"] = dropped
         budget = dict(state["budget"])
-        budget["steps"] = state.get(
-            "steps", 0
-        )  # a check, not a delta: the reducer adds steps
-        exhausted = budget_exhausted(budget)
+        exhausted = budget_exhausted({**budget, "steps": state.get("steps", 0)})
         rca["answerable_questions"] = len(calls)
         # The loop decision belongs here: it decides routing, not the verdict.
         if calls:
@@ -65,9 +58,7 @@ def make_validate(deps: Any):
                     f"answerable open questions remain ({len(calls)}); answer them with tools"
                 )
             else:
-                errors.append(
-                    "open questions unanswered: budget reserved for the report"
-                )
+                errors.append("open questions unanswered: budget reserved for the report")
         rca["confidence"] = confidence_mod.assess(rca, evidence)["level"]
         rca["confidence_detail"] = confidence_mod.assess(rca, evidence)
         return {

@@ -92,9 +92,7 @@ async def test_a_conclusive_rca_with_open_questions_is_sent_back_to_work():
     }
     out = await make_validate(deps)(state)
     # validate_findings refuses the conclusion; finalize_status names the status.
-    assert out[
-        "validation_errors"
-    ], "an open question under a confident verdict is not final"
+    assert out["validation_errors"], "an open question under a confident verdict is not final"
     assert len(out["open_questions"]) == 2
     from evolv.graph.nodes.finalize import make_finalize
 

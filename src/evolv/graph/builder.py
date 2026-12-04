@@ -33,9 +33,7 @@ def route_after_plan(state: AgentState) -> str:
 def route_after_execute(state: AgentState) -> str:
     if state.get("inconclusive_reason"):
         return "report"
-    return (
-        "synthesize_and_sandbox" if state.get("capability_gap") else "validate_findings"
-    )
+    return "synthesize_and_sandbox" if state.get("capability_gap") else "validate_findings"
 
 
 def route_after_synthesize(state: AgentState) -> str:
@@ -50,10 +48,7 @@ def route_after_validate(state: AgentState) -> str:
     errors = state.get("validation_errors") or []
     if not errors:
         return "propose_fix"
-    if (
-        state.get("inconclusive_reason")
-        or state.get("repair_attempts", 0) >= MAX_VALIDATION_LOOPS
-    ):
+    if state.get("inconclusive_reason") or state.get("repair_attempts", 0) >= MAX_VALIDATION_LOOPS:
         return "report"
     if state.get("next_calls"):
         # The gate turned open questions into tool calls: answer them.

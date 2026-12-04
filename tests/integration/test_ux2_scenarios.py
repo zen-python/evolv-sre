@@ -33,12 +33,8 @@ DEPLOY = {
 
 def _plan() -> dict:
     return {
-        "hypotheses": [
-            {"statement": "the pod is unhealthy", "falsifying_check": "read it"}
-        ],
-        "next_calls": [
-            {"tier": "T0", "tool": "pods_list", "args": {"namespace": "default"}}
-        ],
+        "hypotheses": [{"statement": "the pod is unhealthy", "falsifying_check": "read it"}],
+        "next_calls": [{"tier": "T0", "tool": "pods_list", "args": {"namespace": "default"}}],
         "capability_gap": "",
     }
 
@@ -140,9 +136,7 @@ async def test_a_scenario_reaches_its_expected_status(
     llm = FakeLLM(
         {
             "Symptom: pods failing": [_plan()] * 4,
-            "Return JSON only, matching this schema": [
-                _rca(cls, resource, "web-abc is crash_oom")
-            ],
+            "Return JSON only, matching this schema": [_rca(cls, resource, "web-abc is crash_oom")],
             "Root cause:": [proposal],
             "": [_rca(cls, resource, "web-abc is crash_oom")] * 6,
         }
@@ -160,3 +154,107 @@ async def test_a_scenario_reaches_its_expected_status(
         assert (out.get("fix") or {}).get("validated") is True
     else:
         assert rca.get("status_reasons"), "a capped status names why"
+
+
+CRONJOB = {
+    "kind": "CronJob",
+    "apiVersion": "batch/v1",
+    "metadata": {"name": "nightly", "namespace": "default", "resourceVersion": "77"},
+    "spec": {
+        "jobTemplate": {
+            "spec": {
+                "template": {
+                    "spec": {
+                        "containers": [{"name": "job", "resources": {"limits": {"memory": "32Mi"}}}]
+                    }
+                }
+            }
+        }
+    },
+}
+
+
+async def test_a_cronjob_patch_applies_at_jobtemplate_depth(tmp_path, monkeypatch):
+    """The container root moves for a CronJob; the diff and the citation must follow it."""
+    monkeypatch.setenv("EVOLV_HOME", str(tmp_path / "home"))
+    proposal = {
+        "kind": "patch",
+        "patch_type": "json_patch",
+        "patch": [
+            {
+                "op": "replace",
+                "path": (
+                    "/spec/jobTemplate/spec/template/spec/containers/0/resources/limits/memory"
+                ),
+                "value": "128Mi",
+            }
+        ],
+        "derivation": "peak 30Mi at kill [E2]",
+        "evidence_ids": ["E2"],
+    }
+    llm = FakeLLM(
+        {
+            "Symptom: pods failing": [_plan()] * 4,
+            "Return JSON only, matching this schema": [
+                _rca("crash_oom", "pods/web-abc", "web-abc is crash_oom")
+            ],
+            "Root cause:": [proposal],
+            "": [_rca("crash_oom", "pods/web-abc", "web-abc is crash_oom")] * 6,
+        }
+    )
+    deps = _Cluster(Path(tmp_path), llm, CRONJOB)
+    graph = build_graph(deps, checkpointer=deps.checkpointer)
+    out = await graph.ainvoke(
+        {"context": "minikube", "namespace": "default", "symptom": "pods failing"},
+        {"configurable": {"thread_id": "t:cronjob"}},
+        durability="sync",
+    )
+    fix = out.get("fix") or {}
+    assert fix.get("diff"), "a CronJob patch must render a diff"
+    assert "memory: 128Mi" in fix["diff"]
+    assert any("jobTemplate" in op.get("path", "") for op in fix.get("patch") or [])
+    assert (out.get("rca") or {}).get("status") == "conclusive", out.get("rca", {}).get(
+        "status_reasons"
+    )
+
+
+async def test_steps_equals_node_executions(tmp_path, monkeypatch):
+    """A node reports one step; the reducer adds. Count the nodes and compare."""
+    monkeypatch.setenv("EVOLV_HOME", str(tmp_path / "home"))
+    llm = FakeLLM(
+        {
+            "Symptom: pods failing": [_plan()] * 4,
+            "Return JSON only, matching this schema": [
+                _rca("crash_oom", "pods/web-abc", "web-abc is crash_oom")
+            ],
+            "Root cause:": [
+                {
+                    "kind": "operator_action",
+                    "operator_action": "rotate_credential",
+                    "operator_steps": ["refresh the pull secret"],
+                    "derivation": "d [E2]",
+                    "evidence_ids": ["E2"],
+                }
+            ],
+            "": [_rca("crash_oom", "pods/web-abc", "web-abc is crash_oom")] * 6,
+        }
+    )
+    deps = _Cluster(Path(tmp_path), llm, DEPLOY)
+    graph = build_graph(deps, checkpointer=deps.checkpointer)
+    cfg = {"configurable": {"thread_id": "t:steps"}}
+    executions = 0
+    async for event in graph.astream(
+        {"context": "minikube", "namespace": "default", "symptom": "pods failing"},
+        cfg,
+        stream_mode="updates",
+    ):
+        executions += len(event)
+    final = (await graph.aget_state(cfg)).values
+    # intake is the run's setup, not a step; every other node execution is one.
+    assert final["steps"] == executions - 1, (final["steps"], executions)
+    # There is one step counter, state["steps"]; the budget no longer keeps a copy,
+    # because a copy written back into an adding reducer doubled the count.
+    assert final["budget"].get("steps", 0) == 0, "no second, drifting counter"
+    ids = [e["id"] for e in final.get("evidence") or []]
+    assert len(ids) == len(set(ids)), f"evidence ids must be unique: {ids}"
+    assert final["budget"]["tool_calls"] <= deps.meter.tool_calls + 1

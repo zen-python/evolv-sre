@@ -59,7 +59,7 @@ def render(
         "",
         *(render_fix(rca.get("fix") or {})),
         "",
-        "" "",
+        "",
         fix.get("description", ""),
         "",
     ]
@@ -99,9 +99,7 @@ def render_fix(fix: dict) -> list[str]:
     if fix.get("banner"):
         out.append(f"> {fix['banner']}")
     if fix.get("stale"):
-        out.append(
-            "> stale: the object changed since this was proposed; re-read before applying"
-        )
+        out.append("> stale: the object changed since this was proposed; re-read before applying")
     if fix.get("derivation"):
         out.append(f"Derivation: {fix['derivation']}")
     if fix.get("diff"):
@@ -112,6 +110,8 @@ def render_fix(fix: dict) -> list[str]:
             out += [f"    {cmd}" for cmd in fix[key]]
     if fix.get("risk_note"):
         out.append(f"> risk {fix.get('risk', 'medium')}: {fix['risk_note']}")
+    if fix.get("drift_protection"):
+        out.append(f"> drift protection: {fix['drift_protection']}")
     for item in fix.get("unchecked") or []:
         out.append(f"> not checked: {item}")
     if fix.get("numeric_errors"):

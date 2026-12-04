@@ -8,9 +8,7 @@ from evolv.eval.record import CanaryLeak, fixture, save
 
 
 def test_prompts_and_replies_are_redacted(tmp_path):
-    exchanges = [
-        {"prompt_sha": "x", "prompt": "token=abc123secret", "reply": {"a": "ok"}}
-    ]
+    exchanges = [{"prompt_sha": "x", "prompt": "token=abc123secret", "reply": {"a": "ok"}}]
     data = fixture(exchanges, scenario="05", canaries=["nope-not-present"])
     assert "abc123secret" not in json.dumps(data)
     path = save(tmp_path / "run.jsonl", data)

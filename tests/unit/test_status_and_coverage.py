@@ -9,9 +9,15 @@ from evolv.graph.fix import FixProposal, ObjRef, resolve_status
 from evolv.graph.questions import answered, to_calls
 
 EVIDENCE = [
-    {"id": "E1", "source": "A0:triage", "tier": "A0", "tool_call_id": "triage",
-     "excerpt": "deploy/hog crash_oom OOMKilled", "sha": "a",
-     "subjects": [{"kind": "Deployment", "name": "hog", "namespace": "default"}]},
+    {
+        "id": "E1",
+        "source": "A0:triage",
+        "tier": "A0",
+        "tool_call_id": "triage",
+        "excerpt": "deploy/hog crash_oom OOMKilled",
+        "sha": "a",
+        "subjects": [{"kind": "Deployment", "name": "hog", "namespace": "default"}],
+    },
 ]
 ACTION = FixProposal(
     kind="operator_action",
@@ -26,9 +32,12 @@ TARGET = {"kind": "Deployment", "name": "hog", "namespace": "default"}
 
 
 def _rca(**kw) -> dict:
-    return {"status": "conclusive", "root_cause": {"cls": "network_policy",
-                                                   "resource": "deploy/hog"},
-            "evidence_ids": ["E1"], **kw}
+    return {
+        "status": "conclusive",
+        "root_cause": {"cls": "network_policy", "resource": "deploy/hog"},
+        "evidence_ids": ["E1"],
+        **kw,
+    }
 
 
 @pytest.mark.parametrize(
@@ -37,35 +46,69 @@ def _rca(**kw) -> dict:
         (_rca(), {}, ACTION, "conclusive", []),
         (_rca(), {}, None, "likely", ["no_validated_fix"]),
         (_rca(), {"exhausted": True}, ACTION, "inconclusive", ["budget_exhausted"]),
-        (_rca(answerable_questions=1), {"can_loop": True}, ACTION, "likely",
-         ["open_questions_answerable"]),
-        (_rca(answerable_questions=1), {"can_loop": False}, ACTION, "inconclusive",
-         ["open_questions_unanswered"]),
+        (
+            _rca(answerable_questions=1),
+            {"can_loop": True},
+            ACTION,
+            "likely",
+            ["open_questions_answerable"],
+        ),
+        (
+            _rca(answerable_questions=1),
+            {"can_loop": False},
+            ACTION,
+            "inconclusive",
+            ["open_questions_unanswered"],
+        ),
         # every applicable cap is recorded, not just the first
-        (_rca(answerable_questions=1), {"can_loop": False}, None, "inconclusive",
-         ["open_questions_unanswered", "no_validated_fix"]),
-        (_rca(answerable_questions=1, status="inconclusive"), {"exhausted": True}, None,
-         "inconclusive", ["budget_exhausted", "open_questions_unanswered", "no_validated_fix"]),
+        (
+            _rca(answerable_questions=1),
+            {"can_loop": False},
+            None,
+            "inconclusive",
+            ["open_questions_unanswered", "no_validated_fix"],
+        ),
+        (
+            _rca(answerable_questions=1, status="inconclusive"),
+            {"exhausted": True},
+            None,
+            "inconclusive",
+            ["budget_exhausted", "open_questions_unanswered", "no_validated_fix"],
+        ),
         (_rca(status="nonsense"), {}, ACTION, "inconclusive", ["status_unknown"]),
     ],
 )
-def test_resolve_status_is_ordered_and_records_every_cap(rca, budget, fix, want_status, want_reasons):
+def test_resolve_status_is_ordered_and_records_every_cap(
+    rca, budget, fix, want_status, want_reasons
+):
     status, reasons = resolve_status(rca, EVIDENCE, budget, fix)
     assert status == want_status
     assert reasons == want_reasons
 
 
 def test_a_patch_without_a_live_target_cannot_conclude():
-    bad = FixProposal(kind="patch", patch_type="json_patch", patch=[{"op": "replace"}],
-                      derivation="d", evidence_ids=["E1"], verify=["kubectl get"])
+    bad = FixProposal(
+        kind="patch",
+        patch_type="json_patch",
+        patch=[{"op": "replace"}],
+        derivation="d",
+        evidence_ids=["E1"],
+        verify=["kubectl get"],
+    )
     status, reasons = resolve_status(_rca(), EVIDENCE, {}, bad)
     assert status == "likely" and "proposal_invalid" in reasons
 
 
 def test_an_unenumerated_operator_action_is_rejected():
-    vague = FixProposal(kind="operator_action", operator_action="investigate further",
-                        cls="network_policy", target=ObjRef(kind="Deployment", name="hog"),
-                        operator_steps=["investigate further"], derivation="?", evidence_ids=["E1"])
+    vague = FixProposal(
+        kind="operator_action",
+        operator_action="investigate further",
+        cls="network_policy",
+        target=ObjRef(kind="Deployment", name="hog"),
+        operator_steps=["investigate further"],
+        derivation="?",
+        evidence_ids=["E1"],
+    )
     status, reasons = resolve_status(_rca(), EVIDENCE, {}, vague)
     assert status == "likely" and "proposal_invalid" in reasons
 
@@ -123,9 +166,13 @@ def test_a_legacy_float_confidence_caps_at_medium(value, level):
     from evolv.graph.state import RCA
 
     with pytest.warns(DeprecationWarning):
-        rca = RCA(summary="s", root_cause={"cls": "network_policy", "resource": "deploy/hog", "detail": "d"},
-                  confidence=value, evidence_ids=["E1"],
-                  suggested_fix={"description": "x"})
+        rca = RCA(
+            summary="s",
+            root_cause={"cls": "network_policy", "resource": "deploy/hog", "detail": "d"},
+            confidence=value,
+            evidence_ids=["E1"],
+            suggested_fix={"description": "x"},
+        )
     assert rca.confidence == level
     assert rca.legacy_confidence is True
 
@@ -133,8 +180,13 @@ def test_a_legacy_float_confidence_caps_at_medium(value, level):
 def test_a_level_is_accepted_unchanged():
     from evolv.graph.state import RCA
 
-    rca = RCA(summary="s", root_cause={"cls": "network_policy", "resource": "deploy/hog", "detail": "d"},
-              confidence="high", evidence_ids=["E1"], suggested_fix={"description": "x"})
+    rca = RCA(
+        summary="s",
+        root_cause={"cls": "network_policy", "resource": "deploy/hog", "detail": "d"},
+        confidence="high",
+        evidence_ids=["E1"],
+        suggested_fix={"description": "x"},
+    )
     assert rca.confidence == "high"
 
 
@@ -144,8 +196,13 @@ def test_a_nonsense_confidence_is_rejected():
     from evolv.graph.state import RCA
 
     with pytest.raises(ValidationError):
-        RCA(summary="s", root_cause={"cls": "network_policy", "resource": "deploy/hog", "detail": "d"},
-            confidence="very sure", evidence_ids=[], suggested_fix={"description": "x"})
+        RCA(
+            summary="s",
+            root_cause={"cls": "network_policy", "resource": "deploy/hog", "detail": "d"},
+            confidence="very sure",
+            evidence_ids=[],
+            suggested_fix={"description": "x"},
+        )
 
 
 # ---- monotonicity, per-action evidence, loop routes ------------------------
@@ -164,19 +221,31 @@ RANK = {"conclusive": 0, "likely": 1, "inconclusive": 2}
     fix_valid=st.booleans(),
     unscoped=st.booleans(),
 )
-def test_resolve_status_is_monotonic(status, exhausted, can_loop, answerable, has_fix, fix_valid,
-                                     unscoped):
+def test_resolve_status_is_monotonic(
+    status, exhausted, can_loop, answerable, has_fix, fix_valid, unscoped
+):
     """No input combination may lift a status above what any single cap allows."""
-    evidence = [{"id": "E1", "source": "triage_snapshot", "tool_call_id": "t",
-                 "excerpt": "x", "subjects": [] if unscoped else [{"kind": "Deployment",
-                                                                 "name": "hog"}]}]
+    evidence = [
+        {
+            "id": "E1",
+            "source": "triage_snapshot",
+            "tool_call_id": "t",
+            "excerpt": "x",
+            "subjects": [] if unscoped else [{"kind": "Deployment", "name": "hog"}],
+        }
+    ]
     fix = None
     if has_fix:
         fix = ACTION if fix_valid else ACTION.model_copy(update={"evidence_ids": []})
-    rca = {"status": status, "root_cause": {"cls": "network_policy", "resource": "deploy/hog"},
-           "evidence_ids": ["E1"], "answerable_questions": answerable}
-    out, reasons = resolve_status(rca, evidence, {"exhausted": exhausted, "can_loop": can_loop},
-                                  fix)
+    rca = {
+        "status": status,
+        "root_cause": {"cls": "network_policy", "resource": "deploy/hog"},
+        "evidence_ids": ["E1"],
+        "answerable_questions": answerable,
+    }
+    out, reasons = resolve_status(
+        rca, evidence, {"exhausted": exhausted, "can_loop": can_loop}, fix
+    )
     assert out in RANK
     ceilings = ["conclusive"]
     if status == "nonsense":
@@ -200,13 +269,25 @@ def test_every_action_names_evidence_it_could_plausibly_rest_on():
 
 
 def test_an_action_without_its_subject_is_rejected():
-    pod_evidence = [{"id": "E1", "source": "T0:pods_list", "tool_call_id": "t", "excerpt": "x",
-                     "subjects": [{"kind": "Pod", "name": "hog-1"}]}]
+    pod_evidence = [
+        {
+            "id": "E1",
+            "source": "T0:pods_list",
+            "tool_call_id": "t",
+            "excerpt": "x",
+            "subjects": [{"kind": "Pod", "name": "hog-1"}],
+        }
+    ]
     quota = ACTION.model_copy(update={"operator_action": "adjust_quota", "cls": "quota"})
     status, reasons = resolve_status(
-        {"status": "conclusive", "root_cause": {"cls": "quota", "resource": "deploy/hog"},
-         "evidence_ids": ["E1"]},
-        pod_evidence, {}, quota,
+        {
+            "status": "conclusive",
+            "root_cause": {"cls": "quota", "resource": "deploy/hog"},
+            "evidence_ids": ["E1"],
+        },
+        pod_evidence,
+        {},
+        quota,
     )
     assert status == "likely" and "proposal_invalid" in reasons
 
@@ -222,8 +303,11 @@ def test_every_failure_class_has_a_valid_action_or_stays_likely():
             continue
         if cls not in covered:
             # Explicitly not actionable by an operator step: the run stays likely.
-            rca = {"status": "conclusive", "root_cause": {"cls": cls, "resource": "deploy/hog"},
-                   "evidence_ids": ["E1"]}
+            rca = {
+                "status": "conclusive",
+                "root_cause": {"cls": cls, "resource": "deploy/hog"},
+                "evidence_ids": ["E1"],
+            }
             status, _ = resolve_status(rca, EVIDENCE, {}, None)
             assert status == "likely", cls
 
@@ -240,8 +324,12 @@ def test_the_loop_cap_stops_after_two_rounds():
 def test_no_budget_for_the_loop_means_no_return_to_plan():
     from evolv.graph.builder import route_after_validate
 
-    out = {"validation_errors": ["x"], "next_calls": [{"tool": "pods_list"}],
-           "repair_attempts": 0, "inconclusive_reason": "steps"}
+    out = {
+        "validation_errors": ["x"],
+        "next_calls": [{"tool": "pods_list"}],
+        "repair_attempts": 0,
+        "inconclusive_reason": "steps",
+    }
     assert route_after_validate(out) == "report"
     capped = {"validation_errors": ["x"], "next_calls": [], "repair_attempts": 0}
     assert route_after_validate(capped) == "triage_and_plan"

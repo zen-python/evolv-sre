@@ -59,9 +59,7 @@ class Hypothesis(BaseModel):
 
 
 class RootCause(BaseModel):
-    cls: str = Field(
-        description="failure class, e.g. image_pull, crash_oom, scheduling"
-    )
+    cls: str = Field(description="failure class, e.g. image_pull, crash_oom, scheduling")
     resource: str
     detail: str
 

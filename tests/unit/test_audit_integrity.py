@@ -12,9 +12,7 @@ def test_a_request_without_a_result_is_dangling(tmp_path):
     audit.write("broker.request", run_id="r", method="GET", path="/nodes")
     audit.write("broker.result", run_id="r", path="/nodes", status=200)
     dangling = audit.dangling("r")
-    assert [d["path"] for d in dangling] == [
-        "/pods"
-    ], "the answered request is not dangling"
+    assert [d["path"] for d in dangling] == ["/pods"], "the answered request is not dangling"
 
 
 def test_a_denied_request_is_not_dangling(tmp_path):
@@ -60,6 +58,4 @@ def test_deleting_a_middle_segment_breaks_the_history(tmp_path):
     assert len(segments) >= 3, f"rotation produced {len(segments)} segments"
     assert AuditLog(path, max_bytes=300).verify() is True, "intact history verifies"
     segments[1].unlink()
-    assert (
-        AuditLog(path, max_bytes=300).verify() is False
-    ), "a missing segment is tampering"
+    assert AuditLog(path, max_bytes=300).verify() is False, "a missing segment is tampering"

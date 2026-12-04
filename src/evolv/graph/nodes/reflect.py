@@ -24,9 +24,7 @@ def make_reflect(deps: Any):
         )
         deps.runbooks.upsert(rb)
         candidate = None
-        scripts = [
-            s for s in state.get("ephemeral_scripts", []) if s.get("exit_code") == 0
-        ]
+        scripts = [s for s in state.get("ephemeral_scripts", []) if s.get("exit_code") == 0]
         cited = set(rca.get("evidence_ids") or [])
         for s in scripts:
             if cited & set(s.get("evidence_ids") or []):

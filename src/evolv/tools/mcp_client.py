@@ -37,9 +37,7 @@ def is_read_only(name: str, description: str) -> bool:
 class BaselineTools:
     """Wraps langchain-mcp-adapters; imported lazily."""
 
-    def __init__(
-        self, cfg: McpServerConfig, audit: Any = None, run_id: str = "-"
-    ) -> None:
+    def __init__(self, cfg: McpServerConfig, audit: Any = None, run_id: str = "-") -> None:
         self.cfg = cfg
         self.audit = audit
         self.run_id = run_id
@@ -66,16 +64,13 @@ class BaselineTools:
             raise McpUnavailable(str(exc)) from exc
         # A drifting server may register mutating tools; they are simply never
         # exposed to the graph, and the refusal is audited by the caller.
-        self._tools = {
-            t.name: t for t in tools if is_read_only(t.name, t.description or "")
-        }
+        self._tools = {t.name: t for t in tools if is_read_only(t.name, t.description or "")}
         self.refused = sorted(t.name for t in tools if t.name not in self._tools)
         return self._tools
 
     def catalog(self) -> list[dict]:
         return [
-            {"name": n, "description": (t.description or "")[:200]}
-            for n, t in self._tools.items()
+            {"name": n, "description": (t.description or "")[:200]} for n, t in self._tools.items()
         ]
 
     async def call(self, name: str, args: dict) -> str:
@@ -125,11 +120,7 @@ class BaselineTools:
 
 def _digest(payload: Any) -> str:
     """A short content hash: enough to reconcile a call, no content to leak."""
-    text = (
-        payload
-        if isinstance(payload, str)
-        else json.dumps(payload, sort_keys=True, default=str)
-    )
+    text = payload if isinstance(payload, str) else json.dumps(payload, sort_keys=True, default=str)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 

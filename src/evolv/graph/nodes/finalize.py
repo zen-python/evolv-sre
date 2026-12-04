@@ -24,10 +24,7 @@ def make_finalize(deps: Any):
         rca = dict(state.get("rca") or {})
         fix = dict(state.get("fix") or {}) if state.get("fix") else None
         budget = dict(state["budget"])
-        budget["steps"] = 0  # steps add through their own reducer
-        budget["steps"] = state.get("steps", 0)  # for the check only
-        exhausted = budget_exhausted(budget)
-        budget["steps"] = 0  # and never into the delta
+        exhausted = budget_exhausted({**budget, "steps": state.get("steps", 0)})
         stale_note = ""
         if fix and fix.get("target") and not exhausted:
             ref = fix_mod.ObjRef(

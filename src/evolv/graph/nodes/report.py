@@ -24,9 +24,7 @@ def make_report(deps: Any):
                 "tokens": budget.get("tokens", 0),
                 "tokens_estimated": budget.get("tokens_estimated", True),
                 "status_line": deps.meter.status_line(
-                    elapsed_s=max(
-                        0.0, __import__("time").time() - (budget.get("started_at") or 0)
-                    )
+                    elapsed_s=max(0.0, __import__("time").time() - (budget.get("started_at") or 0))
                 ),
             }
         )

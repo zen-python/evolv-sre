@@ -47,9 +47,7 @@ class FakeLLM:
     def set(self, responses: dict[str, list[dict]]) -> None:
         self.responses = {k: list(v) for k, v in responses.items()}
 
-    def set_state(
-        self, responses: dict[str, list[dict]], allow_fallback: bool = False
-    ) -> None:
+    def set_state(self, responses: dict[str, list[dict]], allow_fallback: bool = False) -> None:
         """Key answers by graph state. Unmatched keys fail unless fallback is opted into.
 
         A silent bare-node fallback can answer a state it was never meant for, which
@@ -81,9 +79,7 @@ class FakeLLM:
     async def ainvoke(self, messages):
         prompt = messages[-1].content
         self.calls.append(prompt)
-        for key in sorted(
-            (k for k in self.responses if k and k in prompt), key=len, reverse=True
-        ):
+        for key in sorted((k for k in self.responses if k and k in prompt), key=len, reverse=True):
             if self.responses[key]:
                 return _Msg(_as_json(self.responses[key].pop(0)))
         if self.responses.get(DEFAULT):
@@ -110,9 +106,7 @@ def fake_llm():
 
 # ---- a whole fake cluster, shared by the graph and TUI tests ----------------
 
-SCRIPT_EID = evidence_id(
-    "script:list_network_policies", {"stdout": '[{"name": "default-deny"}]'}
-)
+SCRIPT_EID = evidence_id("script:list_network_policies", {"stdout": '[{"name": "default-deny"}]'})
 
 NETPOL_SCRIPT = """\
 import json
@@ -181,9 +175,7 @@ def plan_with_gap():
                 "falsifying_check": "list policies in the namespace",
             }
         ],
-        "next_calls": [
-            {"tier": "T0", "tool": "pods_list", "args": {"namespace": "default"}}
-        ],
+        "next_calls": [{"tier": "T0", "tool": "pods_list", "args": {"namespace": "default"}}],
         "capability_gap": "NetworkPolicy objects and their selectors",
     }
 
@@ -317,9 +309,7 @@ class FakeRuntime:
         if tier == "T1":
             self.promoted_calls.append((name, args))
             self.meter.sandbox(name, 0)  # a promoted tool is a sandbox run
-            self.audit.write(
-                "broker.request", run_id=self.run_id, path="/apis/netpol", tool=name
-            )
+            self.audit.write("broker.request", run_id=self.run_id, path="/apis/netpol", tool=name)
             result = {
                 "exit_code": 0,
                 "stdout": '[{"name": "default-deny"}]',
@@ -335,9 +325,7 @@ class FakeRuntime:
             return result
         self.t0_calls.append((name, args))
         self.meter.tool(name)
-        self.audit.write(
-            "broker.request", run_id=self.run_id, path=f"/api/v1/{name}", tool=""
-        )
+        self.audit.write("broker.request", run_id=self.run_id, path=f"/api/v1/{name}", tool="")
         return {
             "items": [
                 {
@@ -349,16 +337,12 @@ class FakeRuntime:
         }
 
     def script_paths(self):
-        return [
-            "/apis/networking.k8s.io/v1/namespaces/default/networkpolicies/default-deny"
-        ]
+        return ["/apis/networking.k8s.io/v1/namespaces/default/networkpolicies/default-deny"]
 
     async def run_sandbox(self, code):
         self.sandbox_calls += 1
         self.meter.sandbox("sandbox", 0)  # the real runtime meters every sandbox run
-        self.audit.write(
-            "broker.request", run_id=self.run_id, path="/apis/netpol", tool="sandbox"
-        )
+        self.audit.write("broker.request", run_id=self.run_id, path="/apis/netpol", tool="sandbox")
         return SandboxResult(
             exit_code=0,
             stdout='[{"name": "default-deny"}]',

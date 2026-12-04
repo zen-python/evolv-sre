@@ -156,9 +156,7 @@ class CanaryRuntime(FakeRuntime):
     async def call_tool(self, tier, name, args):
         if name == "pods_log":
             path = f"/api/v1/namespaces/{args['namespace']}/pods/{args['pod']}/log"
-            _status, _, body = await self.broker.handle(
-                "GET", path, self.broker.cap, b""
-            )
+            _status, _, body = await self.broker.handle("GET", path, self.broker.cap, b"")
             return redact_bytes(body)
         return await super().call_tool(tier, name, args)
 
@@ -188,12 +186,8 @@ FIX = {
 
 def _llm():
     plan = {
-        "hypotheses": [
-            {"statement": "policy blocks traffic", "falsifying_check": "list policies"}
-        ],
-        "next_calls": [
-            {"tier": "T0", "tool": "pods_log", "args": {"namespace": NS, "pod": POD}}
-        ],
+        "hypotheses": [{"statement": "policy blocks traffic", "falsifying_check": "list policies"}],
+        "next_calls": [{"tier": "T0", "tool": "pods_log", "args": {"namespace": NS, "pod": POD}}],
         "capability_gap": "",
     }
     return FakeLLM(
@@ -240,9 +234,7 @@ def _checkpoint_text(path) -> str:
                         if isinstance(channels, dict):
                             value = {
                                 **value,
-                                "channel_values": {
-                                    k: v for k, v in channels.items() if k != "rca"
-                                },
+                                "channel_values": {k: v for k, v in channels.items() if k != "rca"},
                             }
                     out.append(json.dumps(value, default=str))
         return "\n".join(out)
@@ -276,9 +268,7 @@ async def test_canary_never_reaches_a_sink(tmp_path, monkeypatch):
 
     sinks = {
         "prompts": "\n".join(deps.prompts),
-        "state": json.dumps(
-            {k: v for k, v in state.items() if k != "rca"}, default=str
-        ),
+        "state": json.dumps({k: v for k, v in state.items() if k != "rca"}, default=str),
         "checkpoints": _checkpoint_text(db),
         "audit": (tmp_path / "audit.jsonl").read_text(),
     }

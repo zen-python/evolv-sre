@@ -19,27 +19,33 @@ class FakeTokens:
         self.invalidated += 1
 
 
-@pytest.mark.parametrize("path", [
-    "/api/v1/secrets",
-    "/api/v1/namespaces/x/secrets",
-    "/api/v1/namespaces/x/pods/exec",
-    "/api/v1/namespaces/x/pods/p/exec",
-    "/api/v1/namespaces/x/pods/p/portforward",
-    "/api/v1/namespaces/x/serviceaccounts/sa/token",
-    "/apis/rbac.authorization.k8s.io/v1/clusterroles",
-    "/api/v1/nodes/n/proxy",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/secrets",
+        "/api/v1/namespaces/x/secrets",
+        "/api/v1/namespaces/x/pods/exec",
+        "/api/v1/namespaces/x/pods/p/exec",
+        "/api/v1/namespaces/x/pods/p/portforward",
+        "/api/v1/namespaces/x/serviceaccounts/sa/token",
+        "/apis/rbac.authorization.k8s.io/v1/clusterroles",
+        "/api/v1/nodes/n/proxy",
+    ],
+)
 def test_denied_paths(path):
     with pytest.raises(Denied):
         check(path)
 
 
-@pytest.mark.parametrize("path", [
-    "/api/v1/namespaces/x/pods",
-    "/api/v1/namespaces/x/pods/p/log",
-    "/apis/apps/v1/namespaces/x/deployments",
-    "/apis/networking.k8s.io/v1/namespaces/x/networkpolicies",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/namespaces/x/pods",
+        "/api/v1/namespaces/x/pods/p/log",
+        "/apis/apps/v1/namespaces/x/deployments",
+        "/apis/networking.k8s.io/v1/namespaces/x/networkpolicies",
+    ],
+)
 def test_allowed_paths(path):
     check(path)
 
@@ -57,8 +63,10 @@ def test_extra_group_opt_in():
 
 
 def test_tool_scope():
-    check_tool_scope("/apis/networking.k8s.io/v1/namespaces/a/networkpolicies",
-                     ["GET /apis/networking.k8s.io/v1/namespaces/a/networkpolicies"])
+    check_tool_scope(
+        "/apis/networking.k8s.io/v1/namespaces/a/networkpolicies",
+        ["GET /apis/networking.k8s.io/v1/namespaces/a/networkpolicies"],
+    )
     with pytest.raises(Denied):
         check_tool_scope("/api/v1/namespaces/a/pods", ["GET /api/v1/namespaces/a/services"])
 
@@ -67,14 +75,30 @@ def test_tool_scope():
 def broker(tmp_path):
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/pods"):
-            return httpx.Response(200, json={"items": [
-                {"kind": "Pod", "metadata": {"name": "p"},
-                 "spec": {"containers": [{"env": [{"name": "API_TOKEN", "value": CANARY}]}]}}]})
+            return httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {
+                            "kind": "Pod",
+                            "metadata": {"name": "p"},
+                            "spec": {
+                                "containers": [{"env": [{"name": "API_TOKEN", "value": CANARY}]}]
+                            },
+                        }
+                    ]
+                },
+            )
         return httpx.Response(200, json={"ok": True})
 
     cfg = BrokerConfig(server="https://k8s.test", socket_path=None)
-    b = Broker(cfg, FakeTokens(), AuditLog(tmp_path / "audit.jsonl"), "run1",
-               transport=httpx.MockTransport(handler))
+    b = Broker(
+        cfg,
+        FakeTokens(),
+        AuditLog(tmp_path / "audit.jsonl"),
+        "run1",
+        transport=httpx.MockTransport(handler),
+    )
     b.cap = {"x-capability": cfg.capability}
     return b
 
@@ -109,5 +133,7 @@ async def test_broker_redacts_and_audits(broker):
 
 async def test_broker_tool_scope_enforced(broker):
     broker.register_tool("t", ["GET /api/v1/namespaces/x/services"])
-    status, _, _ = await broker.handle("GET", "/api/v1/namespaces/x/pods", broker.cap, b"", tool="t")
+    status, _, _ = await broker.handle(
+        "GET", "/api/v1/namespaces/x/pods", broker.cap, b"", tool="t"
+    )
     assert status == 403

@@ -48,9 +48,7 @@ def make_synthesize(deps: Any):
             symptom=state.get("symptom", ""),
             namespace=state.get("namespace", "default"),
             target=state.get("target", "-"),
-            evidence=truncate(
-                json.dumps(state.get("evidence", [])[-6:], default=str), 3000
-            ),
+            evidence=truncate(json.dumps(state.get("evidence", [])[-6:], default=str), 3000),
             repair=repair,
         )
         out = await deps.llm_json(prompt, state, key="script")

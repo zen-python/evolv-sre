@@ -41,27 +41,19 @@ def limit_range_errors(kind: str, value: str, limits: list[dict]) -> list[str]:
                 continue
             cap = (item.get("max") or {}).get(kind)
             if cap and parse_quantity(value) > parse_quantity(cap):
-                errors.append(
-                    f"{value} exceeds the LimitRange maximum {cap} for {kind}"
-                )
+                errors.append(f"{value} exceeds the LimitRange maximum {cap} for {kind}")
     return errors
 
 
-def quota_errors(
-    kind: str, value: str, quotas: list[dict], used: dict | None = None
-) -> list[str]:
+def quota_errors(kind: str, value: str, quotas: list[dict], used: dict | None = None) -> list[str]:
     errors = []
     for quota in quotas:
         hard = (quota.get("spec") or {}).get("hard") or {}
         cap = hard.get(kind)
         if cap and parse_quantity(value) > parse_quantity(cap):
-            errors.append(
-                f"{value} exceeds the ResourceQuota hard limit {cap} for {kind}"
-            )
+            errors.append(f"{value} exceeds the ResourceQuota hard limit {cap} for {kind}")
         if cap and used and kind in used:
             headroom = parse_quantity(cap) - parse_quantity(used[kind])
             if parse_quantity(value) > headroom:
-                errors.append(
-                    f"{value} leaves no quota headroom ({headroom} free for {kind})"
-                )
+                errors.append(f"{value} leaves no quota headroom ({headroom} free for {kind})")
     return errors

@@ -81,9 +81,7 @@ def live_path(ref: ObjRef) -> str:
     if ref.kind == "HorizontalPodAutoscaler":
         return f"/apis/autoscaling/v2/namespaces/{ref.namespace}/{plural}/{ref.name}"
     if ref.kind in ("Ingress", "NetworkPolicy"):
-        return (
-            f"/apis/networking.k8s.io/v1/namespaces/{ref.namespace}/{plural}/{ref.name}"
-        )
+        return f"/apis/networking.k8s.io/v1/namespaces/{ref.namespace}/{plural}/{ref.name}"
     return f"/apis/apps/v1/namespaces/{ref.namespace}/{plural}/{ref.name}"
 
 
@@ -117,9 +115,7 @@ def apply_patch(before: dict, patch: list[dict]) -> tuple[dict | None, str]:
     import jsonpatch
 
     try:
-        after = jsonpatch.apply_patch(
-            json.loads(json.dumps(before)), patch, in_place=False
-        )
+        after = jsonpatch.apply_patch(json.loads(json.dumps(before)), patch, in_place=False)
     except (jsonpatch.JsonPatchException, jsonpatch.JsonPointerException) as exc:
         return None, f"patch does not apply: {exc}"
     return after, ""
@@ -129,8 +125,10 @@ def guardrails(cls: str, patch: Any, kind: str = "Deployment") -> list[str]:
     """Reasons a patch is refused before it is even applied."""
     if not isinstance(patch, list) or not patch:
         return ["a patch is a non-empty list of operations"]
-    if len(patch) > MAX_PATCH_OPS:
-        return [f"patch has {len(patch)} operations; the cap is {MAX_PATCH_OPS}"]
+    changes = [op for op in patch if op.get("op") != "test"]
+    # test ops are the guard, not the change, so they do not count toward the cap.
+    if len(changes) > MAX_PATCH_OPS:
+        return [f"patch has {len(changes)} changes; the cap is {MAX_PATCH_OPS}"]
     errors = []
     for op in patch:
         if op.get("op") == "test":
@@ -247,6 +245,9 @@ def make_propose(deps: Any):
             namespace=state.get("namespace") or "default",
         )
         live = await deps.fetch(live_path(ref))
+        if live.get("kind") and normalize_kind(str(live["kind"])) != ref.kind:
+            # The RCA named a Pod; the object it belongs to is what a fix targets.
+            ref = ref.model_copy(update={"kind": normalize_kind(str(live["kind"]))})
         subjects = from_result(live) or [s for s in [from_path(live_path(ref))] if s]
         live_ev = {
             "id": f"E{len(state.get('evidence') or []) + 1}",
@@ -275,9 +276,7 @@ def make_propose(deps: Any):
             proposal = {
                 "kind": "operator_action",
                 "operator_action": OPERATOR_FIRST[cls],
-                "operator_steps": [
-                    f"inspect the rollout, then {kubectl_rollout('undo', ref)}"
-                ],
+                "operator_steps": [f"inspect the rollout, then {kubectl_rollout('undo', ref)}"],
                 "derivation": proposal.get("derivation", ""),
                 "evidence_ids": proposal.get("evidence_ids") or [],
             }
@@ -307,16 +306,14 @@ def make_propose(deps: Any):
                     **proposal,
                     "target": {
                         **ref.__dict__,
-                        "resource_version": (live.get("metadata") or {}).get(
-                            "resourceVersion", ""
-                        ),
+                        "resource_version": (live.get("metadata") or {}).get("resourceVersion", ""),
                     },
                     "cls": cls,
                     "managed_by": owner["managed_by"],
                     "banner": owner["banner"],
                     "numeric_errors": numeric,
-                    "risk": risk_for(cls, "")[0],
-                    "risk_note": risk_for(cls, "")[1],
+                    **_risk(cls, proposal.get("patch") or [], live),
+                    "drift_protection": "path values verified; resourceVersion unverified",
                     "unchecked": ["node_allocatable"],
                 }
         elif proposal.get("kind") == "operator_action":
@@ -355,12 +352,8 @@ def numeric_errors(cls: str, patch: list[dict], state: dict) -> list[str]:
             continue
         kind = "memory" if path.endswith("memory") else "cpu"
         live = state.get("triage") or {}
-        errors += numeric.limit_range_errors(
-            kind, op["value"], live.get("limitranges") or []
-        )
-        errors += numeric.quota_errors(
-            kind, op["value"], live.get("resourcequotas") or []
-        )
+        errors += numeric.limit_range_errors(kind, op["value"], live.get("limitranges") or [])
+        errors += numeric.quota_errors(kind, op["value"], live.get("resourcequotas") or [])
     return errors
 
 
@@ -374,3 +367,23 @@ def staleness(fix: dict | None, live: dict) -> str:
         fix["stale"] = True
         return f"the object changed since the proposal (was {recorded}, now {current})"
     return ""
+
+
+def _risk(cls: str, patch: list[dict], live: dict) -> dict:
+    """The highest risk any operation implies, with the note that explains it."""
+    worst, note = risk_for(cls, "")
+    for op in patch:
+        if op.get("op") == "test":
+            continue
+        path = str(op.get("path", ""))
+        try:
+            before = jsonpointer_get(live, path)
+        except (KeyError, IndexError, ValueError):
+            before = None
+        candidate, why = risk_for(cls, path, before, op.get("value"))
+        if _RISK_RANK.get(candidate, 0) > _RISK_RANK.get(worst, 0):
+            worst, note = candidate, why
+    return {"risk": worst, "risk_note": note}
+
+
+_RISK_RANK = {"low": 0, "medium": 1, "high": 2}
