@@ -324,8 +324,54 @@ def live(
     except Refused as exc:
         typer.echo(f"refused: {exc}", err=True)
         raise typer.Exit(EXIT_ERROR) from exc
-    typer.echo("preflight ok; running is wired in the next commit", err=True)
-    raise typer.Exit(EXIT_OK)
+    # The session: preflight, apply, observe, run, dry run, record, clean up, checklist.
+    from evolv.chaos import expected as ground_truth
+    from evolv.eval import wire
+    from evolv.eval.artifacts import runs_dir, write_private
+    from evolv.eval.live import Naming
+    from evolv.eval.live import report as live_report
+    from evolv.eval.promptlog import PromptLog
+    from evolv.eval.session import run_session
+
+    run_id = f"run-{session_plan.seed}"
+    by_id = {str(e["id"]): e for e in ground_truth()}
+    chosen_entries = [by_id[s] for s in session_plan.scenarios if s in by_id]
+    if not chosen_entries:
+        typer.echo(f"no such scenario: {session_plan.scenarios}", err=True)
+        raise typer.Exit(EXIT_ERROR)
+    out = runs_dir()
+    log = PromptLog(out / f"{run_id}.prompts.jsonl")
+    recorded: list = []
+    deps = wire.deps_for(
+        context=ctx,
+        run_id=run_id,
+        caps_usd=session_plan.caps.session_usd,
+        caps=session_plan.caps,
+        log=log,
+        record_path=out / f"{run_id}.records.json",
+        recorded=recorded,
+        scenarios=by_id,
+    )
+    result = run_session(
+        deps=deps,
+        scenarios=chosen_entries,
+        naming=Naming(seed=session_plan.seed, attempt=1),
+        run_id=run_id,
+        caps_usd=session_plan.caps.session_usd,
+        canaries=[],
+        canary_scan=lambda p, c: [],
+        attempts=session_plan.runs,
+        on_plan=lambda line: typer.echo(line),
+    )
+    typer.echo(f"artifacts    {out}")
+    for check in result.checks:
+        typer.echo(check.line())
+    typer.echo(live_report(recorded, {s: str(by_id[s].get("cls")) for s in session_plan.scenarios}))
+    write_private(
+        out / f"{run_id}.summary.json",
+        {"plan": session_plan.lines(), "checks": [c.line() for c in result.checks]},
+    )
+    raise typer.Exit(EXIT_OK if result.ok else EXIT_FAIL)
 
 
 @app.command()

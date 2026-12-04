@@ -1,0 +1,151 @@
+"""Wire a live session to the real cluster and the real agent.
+
+Everything the session needs from the outside world is built here, once: the preflight,
+the chaos apply, the observation that proves the fault is there, the agent run under a
+meter, the guarded dry run, the prompt log and the private records. Keeping it in one
+place is what lets `session.run_session` be tested with fakes.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from evolv.eval import artifacts
+from evolv.eval.cleanup import cleanup as cleanup_ns
+from evolv.eval.dryrun import argv_for
+from evolv.eval.dryrun import run as run_dry
+from evolv.eval.harness import Meter, RunRecord
+from evolv.eval.preflight import check_identity
+from evolv.eval.promptlog import PromptLog
+from evolv.eval.session import Deps
+
+
+def kubectl(context: str, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["kubectl", "--context", context, *args],
+        input=stdin,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def exists(context: str, name: str) -> bool:
+    proc = kubectl(context, "get", "namespace", name, "-o", "name")
+    return proc.returncode == 0
+
+
+def apply(context: str, manifest: dict) -> None:
+    import json
+
+    proc = kubectl(context, "apply", "-f", "-", stdin=json.dumps(manifest))
+    if proc.returncode != 0:
+        raise RuntimeError(f"apply failed: {proc.stderr[:300]}")
+
+
+def observe(context: str, ns: str, entry: dict) -> dict:
+    """What the cluster shows for the scenario's precondition."""
+    import json
+
+    proc = kubectl(context, "get", "pods", "-n", ns, "-o", "json")
+    items = (json.loads(proc.stdout or "{}").get("items") or []) if proc.returncode == 0 else []
+    waiting = reason = ""
+    for pod in items:
+        for status in (pod.get("status") or {}).get("containerStatuses") or []:
+            waiting = waiting or (
+                (status.get("state", {}).get("waiting", {}) or {}).get("reason", "")
+            )
+            last = (status.get("lastState") or {}).get("terminated") or {}
+            reason = reason or last.get("reason", "")
+    proc = kubectl(context, "get", "pvc", "-n", ns, "-o", "json")
+    pvcs = (json.loads(proc.stdout or "{}").get("items") or []) if proc.returncode == 0 else []
+    return {
+        "waiting_reason": waiting,
+        "terminated_reason": reason,
+        "pod_phase": (items[0].get("status") or {}).get("phase", "") if items else "",
+        "pvc_phase": (pvcs[0].get("status") or {}).get("phase", "") if pvcs else "",
+        "ready_replicas": 0,
+    }
+
+
+def run_agent(context: str, ns: str, entry: dict) -> dict:
+    """The graph, once, against the scenario's target."""
+    import asyncio
+
+    from evolv.graph.builder import build_graph
+    from evolv.memory.checkpoints import open_checkpointer
+    from evolv.runtime import Runtime
+
+    async def go() -> dict:
+        rt = Runtime(context=context)
+        try:
+            await rt.connect(context)
+            async with open_checkpointer(rt.settings.checkpoints_db) as saver:
+                graph = build_graph(rt, checkpointer=saver)
+                return await graph.ainvoke(
+                    {
+                        "context": context,
+                        "namespace": ns,
+                        "target": entry.get("target", ""),
+                        "symptom": entry.get("symptom", ""),
+                    },
+                    {"configurable": {"thread_id": f"live:{ns}"}},
+                    durability="sync",
+                )
+        finally:
+            await rt.close()
+
+    return asyncio.run(go())
+
+
+def deps_for(
+    *,
+    context: str,
+    run_id: str,
+    caps_usd: float,
+    caps: Any,
+    log: PromptLog,
+    record_path: Path,
+    recorded: list[RunRecord],
+    scenarios: dict[str, dict],
+) -> Deps:
+    """Every seam the session needs, bound to the real cluster and the real agent."""
+    meter = Meter(caps=caps, model="")
+
+    def dry(entry: dict) -> dict | None:
+        try:
+            target = entry.get("target", "")
+            _ns, kind, name = target.split("/")
+            argv = argv_for("agent-chaos", entry["namespace"], kind, name, [])
+        except (ValueError, KeyError) as exc:
+            return {"detail": f"refused: {exc}"}
+        try:
+            result = run_dry(argv, read_version=lambda: "")
+        except Exception as exc:  # a refused or failed dry run is a plumbing answer
+            return {"detail": f"refused: {exc}"}
+        return {"detail": "accepted" if result.accepted else f"rejected: {result.message[:120]}"}
+
+    return Deps(
+        preflight=lambda: check_identity(context),
+        exists=lambda ns: exists(context, ns),
+        apply=lambda manifest: apply(context, manifest),
+        cleanup=lambda ns: _cleanup(context, ns),
+        observe=lambda ns, entry: observe(context, ns, entry),
+        run_agent=lambda ns, entry: run_agent(context, ns, entry),
+        dry_run=dry,
+        prompts=lambda: log.read(),
+        record=lambda r: _record(r, recorded, record_path),
+        meter=meter,
+    )
+
+
+def _record(r: RunRecord, recorded: list[RunRecord], path: Path) -> None:
+    recorded.append(r)
+    artifacts.write_private(path, [x.as_dict() for x in recorded])
+
+
+def _cleanup(context: str, ns: str) -> None:
+    """Delete one namespace; the session seam returns nothing."""
+    cleanup_ns(context, run_id=None, runner=lambda a: kubectl(context, *a[3:]))

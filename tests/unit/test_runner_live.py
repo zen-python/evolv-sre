@@ -1,5 +1,7 @@
 """The live runner refuses to start without a cap, and never against another cluster."""
 
+from typing import ClassVar
+
 import pytest
 
 from evolv.eval.harness import Caps
@@ -140,3 +142,64 @@ def test_the_plan_says_whether_the_price_is_known():
     unknown = _plan(model="some-alias")
     assert unknown.pricing == "fallback"
     assert "pricing      fallback" in "\n".join(unknown.lines())
+
+
+def test_a_run_prints_the_checklist_and_the_report(monkeypatch, tmp_path):
+    """The command drives the session through its seams and prints what it saw."""
+    from typer.testing import CliRunner
+
+    import evolv.cli as cli
+    import evolv.eval.session as session_mod
+    import evolv.eval.wire as wire_mod
+    import evolv.runtime as runtime_mod
+    from evolv.eval.harness import RunRecord
+    from evolv.eval.smoke import Check
+
+    class _RT:
+        model = "gpt-6-luna"
+
+        def __init__(self, context: str) -> None:
+            pass
+
+        async def fingerprint(self, context: str) -> str:
+            return "abc123"
+
+    class _Result:
+        ok = True
+        aborted = None
+        checks: ClassVar[list] = [
+            Check("a RunRecord was written", True),
+            Check("cleanup verified", True),
+        ]
+        records: ClassVar[list] = [RunRecord("02", 1, "m", 1, 0.0, 3, "conclusive", "crash_oom")]
+
+    def fake_session(**kw):
+        assert kw["attempts"] == 1
+        kw["on_plan"]("02 attempt 1: conclusive (crash_oom)")
+        return _Result()
+
+    monkeypatch.setattr(runtime_mod, "Runtime", _RT)
+    monkeypatch.setattr(session_mod, "run_session", fake_session)
+    monkeypatch.setattr(wire_mod, "deps_for", lambda **kw: object())
+    monkeypatch.setattr(cli, "verify_cluster", lambda c: c, raising=False)
+    import evolv.eval.live as live_mod
+
+    monkeypatch.setattr(live_mod, "verify_cluster", lambda c: c)
+    monkeypatch.setenv("EVOLV_HOME", str(tmp_path))
+    result = CliRunner().invoke(
+        cli.app,
+        [
+            "live",
+            "--scenario",
+            "02",
+            "--yes",
+            "--seed",
+            "5",
+            "--caps",
+            "run_usd=0.05,session_usd=1",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "02 attempt 1: conclusive" in result.output
+    assert "[ok  ] cleanup verified" in result.output
+    assert "failure categories" in result.output
