@@ -7,9 +7,11 @@ run is the caller's job, so the fakes can drive every branch.
 
 from __future__ import annotations
 
+import secrets
+from collections.abc import Callable
 from dataclasses import dataclass
 
-from evolv.eval.harness import Caps, cost_usd
+from evolv.eval.harness import PRICES, Caps, cost_usd
 from evolv.eval.live import LAB, Naming
 
 
@@ -28,12 +30,14 @@ class Plan:
     worst_case_usd: float
     model: str
     seed: int
+    pricing: str = "fallback"
 
     def lines(self) -> list[str]:
         return [
             f"context      {self.context}",
             f"fingerprint  {self.fingerprint}",
             f"model        {self.model}",
+            f"pricing      {self.pricing}",
             f"seed         {self.seed}",
             f"scenarios    {', '.join(self.scenarios)} ({self.runs} run(s) each)",
             f"namespaces   {', '.join(self.namespaces)}",
@@ -56,10 +60,16 @@ def make_plan(
     scenarios: list[str],
     caps: Caps | None,
     runs: int,
-    seed: int,
+    seed: int | None = None,
     model: str,
+    exists: Callable[[str], bool] | None = None,
 ) -> Plan:
-    """Everything a session would do, with the refusals that stop a bad one."""
+    """Everything a session would do, with the refusals that stop a bad one.
+
+    The seed defaults to a fresh random one and is printed in the plan: a fixed default
+    would reuse names every session, so a leftover from an interrupted run would collide
+    with the next, and the agent would see the same names every time.
+    """
     if context != LAB:
         raise Refused(f"live validation runs only against {LAB!r}, got {context!r}")
     if caps is None:
@@ -70,17 +80,28 @@ def make_plan(
         raise Refused("the per-run cap must be positive")
     if runs < 1:
         raise Refused("at least one run is required")
+    if seed is None:
+        seed = secrets.randbelow(2**31)
     naming = Naming(seed=seed, attempt=1)
+    namespaces = [naming.namespace(s) for s in scenarios]
+    if exists is not None:
+        taken = [ns for ns in namespaces if exists(ns)]
+        if taken:
+            raise Refused(
+                f"namespace(s) already exist: {', '.join(taken)}; run `esre live cleanup` or "
+                "pick another --seed"
+            )
     return Plan(
         context=context,
         fingerprint=fingerprint,
         scenarios=scenarios,
-        namespaces=[naming.namespace(s) for s in scenarios],
+        namespaces=namespaces,
         caps=caps,
         runs=runs,
         worst_case_usd=worst_case(caps, runs * len(scenarios)),
         model=model,
         seed=seed,
+        pricing="known" if model in PRICES else "fallback",
     )
 
 

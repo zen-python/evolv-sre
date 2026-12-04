@@ -253,7 +253,12 @@ def live(
     context: str = typer.Option(None, "--context", "-c", help="the lab context"),
     scenario: list[str] = typer.Option(None, "--scenario", help="scenario id; repeatable"),
     runs: int = typer.Option(1, "--runs", help="runs per scenario"),
-    seed: int = typer.Option(0, "--seed", help="names and namespaces are derived from it"),
+    seed: int = typer.Option(
+        None, "--seed", help="reproduce a session; omitted, a random seed is chosen and printed"
+    ),
+    preflight: bool = typer.Option(
+        False, "--preflight", help="check the dry-run identity and fingerprint, nothing else"
+    ),
     caps: str = typer.Option(None, "--caps", help="run_tokens=..,run_usd=..,session_..=.."),
     smoke: bool = typer.Option(False, "--smoke", help="one scenario, one run"),
     plan: bool = typer.Option(False, "--plan", help="print the plan and execute nothing"),
@@ -262,8 +267,30 @@ def live(
 ) -> None:
     """Plan or run a live validation session against the lab. Never touches another cluster."""
     from evolv.eval.live import commit_of, verify_cluster
+    from evolv.eval.preflight import IdentityTooBroad, check_identity
     from evolv.eval.runner_live import Refused, confirm, make_plan, parse_caps
     from evolv.runtime import Runtime
+
+    if preflight:
+        lab = context or "agent-lab"
+        try:
+            verify_cluster(lab)
+            checks = check_identity(lab)
+        except IdentityTooBroad as exc:
+            typer.echo(f"identity too broad: {exc}", err=True)
+            typer.echo(
+                "if your admin identity cannot impersonate, preflight reports every check "
+                "as denied; grant `impersonate` on serviceaccounts or use an admin.",
+                err=True,
+            )
+            raise typer.Exit(EXIT_FAIL) from exc
+        except Exception as exc:  # an unreachable lab is a preflight failure, not a crash
+            typer.echo(f"preflight failed: {exc}", err=True)
+            raise typer.Exit(EXIT_FAIL) from exc
+        typer.echo(f"preflight {lab}: ok")
+        for check in checks:
+            typer.echo(f"  [ok] {check.describe()}")
+        raise typer.Exit(EXIT_OK)
 
     try:
         ctx = context or "agent-lab"
@@ -305,10 +332,15 @@ def live(
 def live_cleanup(
     context: str = typer.Option("agent-lab", "--context", "-c"),
     run_id: str = typer.Option(None, "--run-id", help="only this run's namespaces"),
+    list_only: bool = typer.Option(False, "--list", help="show leftovers without deleting"),
 ) -> None:
-    """Delete namespaces a live run created, found by label."""
-    from evolv.eval.cleanup import cleanup
+    """Delete namespaces a live run created, found by label; --list shows them."""
+    from evolv.eval.cleanup import cleanup, leftovers
 
+    if list_only:
+        names = leftovers(context)
+        typer.echo(f"leftovers {len(names)}: {', '.join(names) or '-'}")
+        raise typer.Exit(EXIT_OK)
     result = cleanup(context, run_id)
     typer.echo(f"deleted {len(result.deleted)}: {', '.join(result.deleted) or '-'}")
     if result.failed:

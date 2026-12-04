@@ -115,3 +115,28 @@ def test_plan_mode_executes_nothing(monkeypatch):
     assert "plan only: nothing executed" in result.output
     assert "fingerprint  abc123" in result.output
     assert calls == ["runtime:agent-lab"], "only the fingerprint was read"
+
+
+def test_the_default_seed_is_random_and_printed():
+    a = _plan(seed=None)
+    b = _plan(seed=None)
+    assert a.seed != b.seed, "a fixed default would reuse names every session"
+    assert f"seed         {a.seed}" in "\n".join(a.lines())
+    assert a.namespaces != b.namespaces
+
+
+def test_a_given_seed_reproduces_the_names():
+    assert _plan(seed=42).namespaces == _plan(seed=42).namespaces
+
+
+def test_an_existing_namespace_refuses_the_session():
+    with pytest.raises(Refused, match="already exist"):
+        _plan(seed=42, exists=lambda ns: True)
+    assert _plan(seed=42, exists=lambda ns: False).namespaces
+
+
+def test_the_plan_says_whether_the_price_is_known():
+    assert _plan(model="gpt-6-luna").pricing == "known"
+    unknown = _plan(model="some-alias")
+    assert unknown.pricing == "fallback"
+    assert "pricing      fallback" in "\n".join(unknown.lines())
