@@ -203,3 +203,50 @@ def test_a_run_prints_the_checklist_and_the_report(monkeypatch, tmp_path):
     assert "02 attempt 1: conclusive" in result.output
     assert "[ok  ] cleanup verified" in result.output
     assert "failure categories" in result.output
+
+
+def test_the_cli_asks_for_the_context_name_and_refuses_a_wrong_one(monkeypatch, tmp_path):
+    """Without --yes the command must ask, and a wrong answer must stop it.
+
+    The `--confirm` option once shadowed the `confirm` function, so this path crashed
+    with AttributeError instead of asking. A test with --yes could never have caught it.
+    """
+    from typer.testing import CliRunner
+
+    import evolv.cli as cli
+    import evolv.eval.session as session_mod
+    import evolv.eval.wire as wire_mod
+    import evolv.runtime as runtime_mod
+
+    class _RT:
+        model = "gpt-6-luna"
+
+        def __init__(self, context: str) -> None:
+            pass
+
+        async def fingerprint(self, context: str) -> str:
+            return "abc123"
+
+    ran: list[str] = []
+    monkeypatch.setattr(runtime_mod, "Runtime", _RT)
+    monkeypatch.setattr(wire_mod, "deps_for", lambda **kw: object())
+    monkeypatch.setattr(session_mod, "run_session", lambda **kw: ran.append("ran") or None)
+    import evolv.eval.live as live_mod
+
+    monkeypatch.setattr(live_mod, "verify_cluster", lambda c: c)
+    monkeypatch.setenv("EVOLV_HOME", str(tmp_path))
+    runner = CliRunner()
+
+    wrong = runner.invoke(
+        cli.app,
+        ["live", "--scenario", "02", "--confirm", "nope", "--caps", "run_usd=0.05,session_usd=1"],
+    )
+    assert wrong.exit_code == 3, wrong.output
+    assert "type the context name" in wrong.output
+    assert not ran
+
+    missing = runner.invoke(
+        cli.app, ["live", "--scenario", "02", "--caps", "run_usd=0.05,session_usd=1"]
+    )
+    assert missing.exit_code == 3
+    assert "type the context name" in missing.output

@@ -268,7 +268,8 @@ def live(
     """Plan or run a live validation session against the lab. Never touches another cluster."""
     from evolv.eval.live import commit_of, verify_cluster
     from evolv.eval.preflight import IdentityTooBroad, check_identity
-    from evolv.eval.runner_live import Refused, confirm, make_plan, parse_caps
+    from evolv.eval.runner_live import Refused, make_plan, parse_caps
+    from evolv.eval.runner_live import confirm as require_confirmation
     from evolv.runtime import Runtime
 
     if preflight:
@@ -319,7 +320,7 @@ def live(
         typer.echo("plan only: nothing executed")
         raise typer.Exit(EXIT_OK)
     try:
-        confirm(session_plan, confirm, yes)
+        require_confirmation(session_plan, confirm, yes)
         verify_cluster(ctx)
     except Refused as exc:
         typer.echo(f"refused: {exc}", err=True)
