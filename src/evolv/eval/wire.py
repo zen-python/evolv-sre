@@ -37,12 +37,14 @@ def exists(context: str, name: str) -> bool:
     return proc.returncode == 0
 
 
-def apply(context: str, manifest: dict) -> None:
-    import json
+def apply(context: str, manifests: list[dict]) -> None:
+    """Apply a staged scenario; on a failure, delete the run's namespaces."""
+    from evolv.eval.stage import apply_all
 
-    proc = kubectl(context, "apply", "-f", "-", stdin=json.dumps(manifest))
-    if proc.returncode != 0:
-        raise RuntimeError(f"apply failed: {proc.stderr[:300]}")
+    def run(argv: list[str]):
+        return kubectl(context, *argv[3:], stdin=argv[-1])
+
+    apply_all(context, manifests, run=run, cleanup=lambda _applied: _cleanup_run(context))
 
 
 def observe(context: str, ns: str, entry: dict) -> dict:
@@ -130,7 +132,7 @@ def deps_for(
     return Deps(
         preflight=lambda: check_identity(context),
         exists=lambda ns: exists(context, ns),
-        apply=lambda manifest: apply(context, manifest),
+        apply=lambda manifests: apply(context, manifests),
         cleanup=lambda ns: _cleanup(context, ns),
         observe=lambda ns, entry: observe(context, ns, entry),
         run_agent=lambda ns, entry: run_agent(context, ns, entry),
@@ -148,4 +150,8 @@ def _record(r: RunRecord, recorded: list[RunRecord], path: Path) -> None:
 
 def _cleanup(context: str, ns: str) -> None:
     """Delete one namespace; the session seam returns nothing."""
+    cleanup_ns(context, run_id=None, runner=lambda a: kubectl(context, *a[3:]))
+
+
+def _cleanup_run(context: str) -> None:
     cleanup_ns(context, run_id=None, runner=lambda a: kubectl(context, *a[3:]))

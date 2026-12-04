@@ -23,7 +23,7 @@ class Deps:
 
     preflight: Callable[[], list[Any]]
     exists: Callable[[str], bool]
-    apply: Callable[[dict], None]
+    apply: Callable[[list[dict]], None]
     cleanup: Callable[[str], None]
     observe: Callable[[str, dict], dict]
     run_agent: Callable[[str, dict], dict]
@@ -31,6 +31,7 @@ class Deps:
     prompts: Callable[[], list[str]]
     record: Callable[[RunRecord], None]
     meter: Meter
+    precondition_timeout_s: float = 120.0
 
 
 @dataclass
@@ -65,10 +66,18 @@ def run_session(
             ns = naming.namespace(sid)
             if deps.exists(ns):
                 raise RuntimeError(f"namespace {ns} already exists; run cleanup first")
-            manifest = namespace_manifest(ns, run_id)
-            deps.apply(manifest)
+            manifests = namespace_manifest(ns, run_id), *_stage(entry, ns, run_id)
+            deps.apply(list(manifests))
             try:
-                observed = deps.observe(ns, entry)
+                from evolv.eval.precondition import wait_for
+
+                # The fault must be visible before the agent is asked about it, or a
+                # slow cluster is scored as an agent failure.
+                observed = wait_for(
+                    lambda ns=ns, e=entry: deps.observe(ns, e),
+                    entry.get("precondition") or {},
+                    timeout_s=deps.precondition_timeout_s,
+                ).observed
                 record = run_scenario(
                     sid,
                     attempt,
@@ -121,3 +130,23 @@ def _checks(
         cap_usd=caps_usd,
         dry_run=deps.dry_run(entry),
     )
+
+
+def _stage(entry: dict, ns: str, run_id: str) -> list[dict]:
+    """The scenario's objects, renamed for this run.
+
+    The file is found by the namespace the scenario declares, so `expected.yaml` stays
+    the single source of truth for which file belongs to which id.
+    """
+    from evolv.chaos import scenarios
+    from evolv.eval.stage import documents, stage
+
+    wanted = str(entry.get("namespace", ""))
+    for path in scenarios():
+        if any(
+            str((d.get("metadata") or {}).get("name", "")) == wanted
+            for d in documents(path)
+            if d.get("kind") == "Namespace"
+        ):
+            return stage(path, namespace=ns, run_id=run_id)
+    raise RuntimeError(f"no scenario file declares namespace {wanted!r}")

@@ -6,16 +6,22 @@ from evolv.eval.harness import Caps, Meter
 from evolv.eval.live import Naming
 from evolv.eval.session import Deps, run_session
 
-ENTRY = {"id": "02", "cls": "crash_oom", "precondition": {"terminated_reason": "OOMKilled"}}
+ENTRY = {
+    "id": "02",
+    "cls": "crash_oom",
+    "namespace": "agent-chaos-02",
+    "precondition": {"terminated_reason": "OOMKilled"},
+}
 
 
 def _deps(**kw) -> tuple[Deps, list[str]]:
     trace: list[str] = []
     live: set[str] = set()
 
-    def apply(manifest):
-        trace.append(f"apply:{manifest['metadata']['name']}")
-        live.add(manifest["metadata"]["name"])
+    def apply(manifests):
+        for manifest in manifests:
+            trace.append(f"apply:{manifest['metadata']['name']}")
+            live.add(manifest["metadata"]["name"])
 
     def cleanup(ns):
         trace.append(f"cleanup:{ns}")
@@ -60,11 +66,9 @@ def test_the_order_is_preflight_apply_observe_run_record_cleanup():
     deps, trace = _deps()
     result = _run(deps)
     assert trace[0] == "preflight"
-    assert trace[1].startswith("apply:agent-chaos-02-")
-    assert trace[2].startswith("observe:")
-    assert trace[3].startswith("run:")
-    # The run's own cleanup, then the session's idempotent one, then the record.
-    assert [t.split(":")[0] for t in trace[4:7]] == ["cleanup", "cleanup", "record"]
+    kinds = [t.split(":")[0] for t in trace]
+    assert kinds.index("apply") < kinds.index("observe") < kinds.index("run")
+    assert kinds.index("run") < kinds.index("cleanup") < kinds.index("record")
     assert result.ok
 
 

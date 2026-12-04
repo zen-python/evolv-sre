@@ -70,6 +70,10 @@ def cleanup(context: str, run_id: str | None = None, runner: Any = None) -> Clea
             ]
         )
         names = [n for n in getattr(proc, "stdout", "").split() if n]
+    # Two conditions, both required: the run label AND the chaos prefix. A labelled
+    # namespace with another name, or a chaos namespace without the label, is never
+    # deleted by this command.
+    names = [n for n in names if n.startswith("agent-chaos-")]
     deleted, failed = [], []
     for name in names:
         proc = runner(
@@ -77,3 +81,8 @@ def cleanup(context: str, run_id: str | None = None, runner: Any = None) -> Clea
         )
         (deleted if getattr(proc, "returncode", 1) == 0 else failed).append(name)
     return CleanupResult(deleted, failed)
+
+
+def may_delete(name: str, labels: dict[str, str] | None) -> bool:
+    """The two conditions, as a predicate the tests can ask directly."""
+    return name.startswith("agent-chaos-") and bool((labels or {}).get(LABEL))
