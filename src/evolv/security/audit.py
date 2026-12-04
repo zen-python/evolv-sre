@@ -38,9 +38,7 @@ class AuditLog:
         with self._lock:
             self._maybe_rotate()
             rec = {"ts": _now(), "event": event, **fields, "prev": self._last}
-            rec["hash"] = hashlib.sha256(
-                (self._last + _canonical(rec)).encode()
-            ).hexdigest()
+            rec["hash"] = hashlib.sha256((self._last + _canonical(rec)).encode()).hexdigest()
             self._last = rec["hash"]
             self._maybe_rotate()
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -159,10 +157,7 @@ class AuditLog:
                 claimed = rec.pop("hash")
                 if rec.get("prev") != prev:
                     return False, prev
-                if (
-                    hashlib.sha256((prev + _canonical(rec)).encode()).hexdigest()
-                    != claimed
-                ):
+                if hashlib.sha256((prev + _canonical(rec)).encode()).hexdigest() != claimed:
                     return False, prev
                 prev = claimed
         return True, prev
@@ -198,9 +193,7 @@ class AuditLog:
             "previous": rotated.name,
             "prev": self._last,
         }
-        rec["hash"] = hashlib.sha256(
-            (self._last + _canonical(rec)).encode()
-        ).hexdigest()
+        rec["hash"] = hashlib.sha256((self._last + _canonical(rec)).encode()).hexdigest()
         self._last = rec["hash"]
         fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(fd, "a") as fh:
@@ -219,11 +212,7 @@ class AuditLog:
     def records(self) -> list[dict]:
         if not self.path.exists():
             return []
-        return [
-            json.loads(line)
-            for line in self.path.read_text().splitlines()
-            if line.strip()
-        ]
+        return [json.loads(line) for line in self.path.read_text().splitlines() if line.strip()]
 
 
 def _now() -> str:
@@ -257,6 +246,4 @@ def hmac_digest(value: str, key: bytes | None = None) -> str:
     """Keyed digest for audit fields that must not be logged in clear."""
     import hmac
 
-    return hmac.new(key or install_key(), value.encode(), hashlib.sha256).hexdigest()[
-        :16
-    ]
+    return hmac.new(key or install_key(), value.encode(), hashlib.sha256).hexdigest()[:16]

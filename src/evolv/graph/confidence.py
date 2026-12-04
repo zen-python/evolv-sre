@@ -28,23 +28,54 @@ def _mentions_resource(text: str, resource: str) -> bool:
 
 
 DIRECT_CAUSE: Checklist = [
-    ("cause", "the failure state was observed, not inferred",
-     _has(r"imagepullbackoff|errimagepull|failed to pull", r"oomkilled", r"crashloopbackoff",
-          r"backoff", r"pending", r"unbound", r"failed", r"error", r"terminating")),
+    (
+        "cause",
+        "the failure state was observed, not inferred",
+        _has(
+            r"imagepullbackoff|errimagepull|failed to pull",
+            r"oomkilled",
+            r"crashloopbackoff",
+            r"backoff",
+            r"pending",
+            r"unbound",
+            r"failed",
+            r"error",
+            r"terminating",
+        ),
+    ),
     ("object", "the cited evidence names the failing object", _mentions_resource),
 ]
 
 CONFIG_OBSERVED: Checklist = [
-    ("config", "the limit, selector, quota or reference was read",
-     _has(r"limits?:", r"requests?:", r"selector", r"quota", r"storageclass", r"configmap",
-          r"probe", r"port", r"nodeSelector", r"taint")),
-    ("value", "a concrete value or state is quoted", _has(r"\d+\s*(mi|gi|m|%)", r"\[\]", r"none",
-                                                          r"0/")),
+    (
+        "config",
+        "the limit, selector, quota or reference was read",
+        _has(
+            r"limits?:",
+            r"requests?:",
+            r"selector",
+            r"quota",
+            r"storageclass",
+            r"configmap",
+            r"probe",
+            r"port",
+            r"nodeSelector",
+            r"taint",
+        ),
+    ),
+    (
+        "value",
+        "a concrete value or state is quoted",
+        _has(r"\d+\s*(mi|gi|m|%)", r"\[\]", r"none", r"0/"),
+    ),
 ]
 
 ALTERNATIVES: Checklist = [
-    ("ruled_out", "at least one alternative was ruled out", _has(r"ruled", r"not the cause",
-                                                                 r"instead", r"other")),
+    (
+        "ruled_out",
+        "at least one alternative was ruled out",
+        _has(r"ruled", r"not the cause", r"instead", r"other"),
+    ),
 ]
 
 PER_CLASS: dict[str, Checklist] = {
@@ -78,8 +109,11 @@ def assess(rca: dict, evidence: list[dict]) -> dict:
     rc = rca.get("root_cause") or {}
     cls = rc.get("cls") or ""
     if cls == "healthy":
-        return {"level": "high" if rca.get("evidence_ids") is not None else "medium",
-                "items": [], "cls": cls}
+        return {
+            "level": "high" if rca.get("evidence_ids") is not None else "medium",
+            "items": [],
+            "cls": cls,
+        }
     cited = set(rca.get("evidence_ids") or [])
     text = " ".join(e.get("excerpt", "") for e in evidence if e["id"] in cited)
     items = [

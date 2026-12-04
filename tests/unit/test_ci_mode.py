@@ -22,7 +22,10 @@ def test_inconclusive_fails_closed_by_default():
 
 
 def test_inconclusive_can_be_allowed_explicitly():
-    assert ci_verdict(_rca(None, "inconclusive"), allow_inconclusive=True) == ("inconclusive", EXIT_OK)
+    assert ci_verdict(_rca(None, "inconclusive"), allow_inconclusive=True) == (
+        "inconclusive",
+        EXIT_OK,
+    )
 
 
 @pytest.mark.parametrize("cls", ["crash_oom", "network_policy", "probe", "quota"])

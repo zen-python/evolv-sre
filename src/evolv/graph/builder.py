@@ -8,8 +8,10 @@ from langgraph.graph import END, START, StateGraph
 
 from evolv.graph.nodes.commit import make_commit
 from evolv.graph.nodes.execute import make_execute
+from evolv.graph.nodes.finalize import make_finalize
 from evolv.graph.nodes.intake import make_intake
 from evolv.graph.nodes.plan import make_plan
+from evolv.graph.nodes.propose import make_propose
 from evolv.graph.nodes.reflect import make_reflect
 from evolv.graph.nodes.report import make_report
 from evolv.graph.nodes.review import make_review, route_after_review
@@ -45,7 +47,7 @@ def route_after_synthesize(state: AgentState) -> str:
 def route_after_validate(state: AgentState) -> str:
     errors = state.get("validation_errors") or []
     if not errors:
-        return "reflect"
+        return "propose_fix"
     if state.get("inconclusive_reason") or state.get("repair_attempts", 0) >= MAX_VALIDATION_LOOPS:
         return "report"
     if state.get("next_calls"):
@@ -61,6 +63,8 @@ def build_graph(deps: Any, checkpointer: Any = None):
     g.add_node("execute_tools", make_execute(deps))
     g.add_node("synthesize_and_sandbox", make_synthesize(deps))
     g.add_node("validate_findings", make_validate(deps))
+    g.add_node("propose_fix", make_propose(deps))
+    g.add_node("finalize_status", make_finalize(deps))
     g.add_node("reflect", make_reflect(deps))
     g.add_node("review_promotion", make_review(deps))
     g.add_node("commit_promoted_tool", make_commit(deps))
@@ -69,7 +73,9 @@ def build_graph(deps: Any, checkpointer: Any = None):
     g.add_edge(START, "intake")
     g.add_edge("intake", "triage_and_plan")
     g.add_conditional_edges(
-        "triage_and_plan", route_after_plan, ["execute_tools", "synthesize_and_sandbox", "report"]
+        "triage_and_plan",
+        route_after_plan,
+        ["execute_tools", "synthesize_and_sandbox", "report"],
     )
     g.add_conditional_edges(
         "execute_tools",
@@ -82,8 +88,12 @@ def build_graph(deps: Any, checkpointer: Any = None):
         ["synthesize_and_sandbox", "validate_findings", "report"],
     )
     g.add_conditional_edges(
-        "validate_findings", route_after_validate, ["reflect", "triage_and_plan", "report"]
+        "validate_findings",
+        route_after_validate,
+        ["propose_fix", "triage_and_plan", "report"],
     )
+    g.add_edge("propose_fix", "finalize_status")
+    g.add_edge("finalize_status", "reflect")
     g.add_conditional_edges(
         "reflect",
         lambda s: "review_promotion" if s.get("proposed_tool") else "report",

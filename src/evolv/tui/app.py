@@ -475,8 +475,12 @@ class AgentApp(App[None]):
             self.cluster_fp,
             self.last_result.get("symptom", ""),
         )
-        path = Path(args[0]) if args else self.session.settings.home / "reports" / (
-            f"{self.current_thread.replace(':', '-')}.md"
+        path = (
+            Path(args[0])
+            if args
+            else self.session.settings.home
+            / "reports"
+            / (f"{self.current_thread.replace(':', '-')}.md")
         )
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         path.write_text(text)
@@ -583,9 +587,7 @@ class AgentApp(App[None]):
         from evolv.memory.checkpoints import purge_old
 
         days = int(args[0]) if args else self.session.settings.checkpoint_retention_days
-        removed = await asyncio.to_thread(
-            purge_old, self.session.settings.checkpoints_db, days
-        )
+        removed = await asyncio.to_thread(purge_old, self.session.settings.checkpoints_db, days)
         self._say(f"purged {removed} thread(s) older than {days}d")
 
     # ---- actions ---------------------------------------------------------

@@ -126,9 +126,7 @@ class Broker:
         except TokenUnavailable as exc:
             self._audit("broker.result", path=path, status=503, error="token unavailable")
             return self._deny(503, f"token unavailable: {exc}", path, tool)
-        self._audit(
-            "broker.result", path=path, status=status, bytes=len(payload), tool=tool or ""
-        )
+        self._audit("broker.result", path=path, status=status, bytes=len(payload), tool=tool or "")
         return status, {"content-type": ctype}, payload
 
     def register_tool(self, name: str, api_calls: list[str]) -> None:

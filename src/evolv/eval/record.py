@@ -67,9 +67,7 @@ def fixture(
     text = json.dumps(out)
     leaked = [c for c in canaries if c and c in text]
     if leaked:
-        raise CanaryLeak(
-            f"a canary value survived redaction: {leaked[:1]} (redaction failed)"
-        )
+        raise CanaryLeak(f"a canary value survived redaction: {leaked[:1]} (redaction failed)")
     return out
 
 
@@ -83,11 +81,7 @@ def save(path: Path, data: dict) -> Path:
 def canaries_for(canary_file: Path | None) -> list[str]:
     """Canary values from a file (one per line) or from the chaos scenarios' ground truth."""
     if canary_file is not None:
-        return [
-            line.strip()
-            for line in Path(canary_file).read_text().splitlines()
-            if line.strip()
-        ]
+        return [line.strip() for line in Path(canary_file).read_text().splitlines() if line.strip()]
     from evolv.chaos import expected
 
     out: list[str] = []

@@ -23,6 +23,8 @@ dependencies = [
   "pydantic-settings>=2.5,<3",
   "platformdirs>=4,<5",
   "pyyaml>=6,<7",
+  "jsonpatch>=1.33,<2",
+  "ruamel.yaml>=0.18,<1",
   "structlog>=24,<26",
 ]
 
@@ -56,6 +58,9 @@ markers = ["live: needs a real cluster", "slow: slow tests", "synthetic: reprodu
 line-length = 100
 target-version = "py312"
 src = ["src", "tests"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["evolv", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ASYNC", "S", "RUF"]

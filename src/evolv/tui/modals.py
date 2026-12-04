@@ -102,9 +102,7 @@ class PromotionModal(ModalScreen[dict | None]):
             path.write_text(original)
             before = original
             try:
-                subprocess.run(
-                    [*shlex.split(editor), str(path)], check=False
-                )
+                subprocess.run([*shlex.split(editor), str(path)], check=False)
             except OSError as exc:
                 self.notify(f"cannot run editor {editor}: {exc}", severity="error")
                 return

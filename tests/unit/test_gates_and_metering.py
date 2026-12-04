@@ -9,7 +9,13 @@ from evolv.security.audit import AuditLog
 
 def test_budget_deltas_add_instead_of_overwriting():
     """Two nodes each commit a delta from the same snapshot; neither may be lost."""
-    left = {"steps": 1, "tool_calls": 2, "tokens": 100, "steps_limit": 12, "started_at": 1.0}
+    left = {
+        "steps": 1,
+        "tool_calls": 2,
+        "tokens": 100,
+        "steps_limit": 12,
+        "started_at": 1.0,
+    }
     right = {"steps": 1, "tool_calls": 3, "tokens": 50, "steps_limit": 12}
     merged = merge_budget(left, right)
     assert (merged["steps"], merged["tool_calls"], merged["tokens"]) == (2, 5, 150)
@@ -39,43 +45,76 @@ def test_the_sandbox_names_itself_in_the_audit():
 
 
 async def test_a_conclusive_rca_with_open_questions_is_sent_back_to_work():
-    from tests.conftest import FakeLLM, FakeRuntime
-
     from evolv.graph.nodes.validate import make_validate
+    from tests.conftest import FakeLLM, FakeRuntime
 
     rca = {
         "summary": "hog is OOMKilled",
-        "root_cause": {"cls": "crash_oom", "resource": "deploy/hog", "detail": "limit 32Mi"},
+        "root_cause": {
+            "cls": "crash_oom",
+            "resource": "deploy/hog",
+            "detail": "limit 32Mi",
+        },
         "confidence": 0.8,
         "evidence_ids": ["E1"],
         "suggested_fix": {"description": "raise the limit"},
         "open_questions": [
-            {"kind": "read_object", "target": "deploy/hog",
-             "question": "what is the Deployment memory limit?"},
+            {
+                "kind": "read_object",
+                "target": "deploy/hog",
+                "question": "what is the Deployment memory limit?",
+            },
             {"kind": "metrics", "target": "deploy/hog", "question": "peak usage?"},
         ],
         "status": "conclusive",
     }
     deps = FakeRuntime(Path(tempfile.mkdtemp()), FakeLLM({"": [rca]}))
     state = {
-        "budget": {"steps": 0, "steps_limit": 12, "tool_calls": 0, "tool_calls_limit": 40,
-                   "tokens": 0, "tokens_limit": 1000, "started_at": 0, "wall_clock_s": 600},
+        "budget": {
+            "steps": 0,
+            "steps_limit": 12,
+            "tool_calls": 0,
+            "tool_calls_limit": 40,
+            "tokens": 0,
+            "tokens_limit": 1000,
+            "started_at": 0,
+            "wall_clock_s": 600,
+        },
         "steps": 3,
-        "evidence": [{"id": "E1", "source": "t", "tool_call_id": "t",
-                      "excerpt": "deploy/hog crash_oom OOMKilled limit 32Mi"}],
+        "evidence": [
+            {
+                "id": "E1",
+                "source": "t",
+                "tool_call_id": "t",
+                "excerpt": "deploy/hog crash_oom OOMKilled limit 32Mi",
+            }
+        ],
     }
     out = await make_validate(deps)(state)
+    # validate_findings refuses the conclusion; finalize_status names the status.
     assert out["validation_errors"], "an open question under a confident verdict is not final"
-    assert out["rca"]["status"] == "inconclusive"
     assert len(out["open_questions"]) == 2
+    from evolv.graph.nodes.finalize import make_finalize
+
+    final = await make_finalize(deps)({**state, **out})
+    assert final["rca"]["status"] == "inconclusive"
 
 
 async def test_an_unknown_citation_is_rejected_by_name():
     from evolv.graph.evidence import validate_rca
 
-    errors = validate_rca({"summary": "s", "root_cause": {"cls": "image_pull",
-                          "resource": "deploy/api", "detail": "bad tag"},
-                           "confidence": 0.5, "evidence_ids": ["Edeadbeef"],
-                           "suggested_fix": {"description": "fix tag"}},
-                          [{"id": "E8b32a784", "excerpt": "deploy/api image pull"}])
+    errors = validate_rca(
+        {
+            "summary": "s",
+            "root_cause": {
+                "cls": "image_pull",
+                "resource": "deploy/api",
+                "detail": "bad tag",
+            },
+            "confidence": 0.5,
+            "evidence_ids": ["Edeadbeef"],
+            "suggested_fix": {"description": "fix tag"},
+        },
+        [{"id": "E8b32a784", "excerpt": "deploy/api image pull"}],
+    )
     assert any("unknown evidence ids" in e and "Edeadbeef" in e for e in errors)

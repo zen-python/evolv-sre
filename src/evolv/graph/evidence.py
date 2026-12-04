@@ -85,12 +85,14 @@ def validate_rca(rca: dict, evidence: list[dict]) -> list[str]:
     # Only judge subjects when the wrapper recorded them: an evidence item with none
     # predates subject refs (or came from a tool that names no object), and the
     # excerpt check below still applies to it.
-    if rc.get("cls") != "healthy" and cited and subjects and not supports(
-        subjects, target, rc.get("resource") or ""
+    if (
+        rc.get("cls") != "healthy"
+        and cited
+        and subjects
+        and not supports(subjects, target, rc.get("resource") or "")
     ):
         errors.append(
-            f"cited evidence subject is not {rc.get('resource')} or its owner chain: "
-            f"{subjects[:4]}"
+            f"cited evidence subject is not {rc.get('resource')} or its owner chain: {subjects[:4]}"
         )
     # Support check: the cited excerpts must mention the resource or the class.
     resource = (rc.get("resource") or "").split("/")[-1]

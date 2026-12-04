@@ -1,4 +1,3 @@
-
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -13,11 +12,23 @@ def test_allowed_script_passes():
     assert lint_script(OK).ok
 
 
-@pytest.mark.parametrize("code", [
-    "import os", "import subprocess", "eval('1')", "exec('x=1')", "open('/etc/passwd')",
-    "__import__('os')", "x = ().__class__", "getattr(k8s_ro, name)", "breakpoint()",
-    "input()", "import socket", "compile('1','x','eval')",
-])
+@pytest.mark.parametrize(
+    "code",
+    [
+        "import os",
+        "import subprocess",
+        "eval('1')",
+        "exec('x=1')",
+        "open('/etc/passwd')",
+        "__import__('os')",
+        "x = ().__class__",
+        "getattr(k8s_ro, name)",
+        "breakpoint()",
+        "input()",
+        "import socket",
+        "compile('1','x','eval')",
+    ],
+)
 def test_rejected(code):
     assert not lint_script(code).ok
 
@@ -34,10 +45,17 @@ def test_lint_never_raises(code):
 
 
 def _manifest(name, sha, **kw):
-    return Manifest(name=name, description="d", params={"namespace": Param(required=True)},
-                    sha256=sha, api_calls=["GET /api/v1/namespaces/x/pods"],
-                    provenance=Provenance(incident="i", cluster_fp="fp", approved_by="op",
-                                          approved_at="t", model="m"), **kw)
+    return Manifest(
+        name=name,
+        description="d",
+        params={"namespace": Param(required=True)},
+        sha256=sha,
+        api_calls=["GET /api/v1/namespaces/x/pods"],
+        provenance=Provenance(
+            incident="i", cluster_fp="fp", approved_by="op", approved_at="t", model="m"
+        ),
+        **kw,
+    )
 
 
 def test_registry_refuses_tampered_hash(tmp_path):
@@ -63,10 +81,15 @@ def test_manifest_rejects_bad_names_and_calls():
     with pytest.raises(ValueError):
         _manifest("Bad-Name", "0" * 64)
     with pytest.raises(ValueError):
-        Manifest(name="ok_name", description="d", sha256="0" * 64,
-                 api_calls=["DELETE /api/v1/pods"],
-                 provenance=Provenance(incident="i", cluster_fp="f", approved_by="o",
-                                       approved_at="t", model="m"))
+        Manifest(
+            name="ok_name",
+            description="d",
+            sha256="0" * 64,
+            api_calls=["DELETE /api/v1/pods"],
+            provenance=Provenance(
+                incident="i", cluster_fp="f", approved_by="o", approved_at="t", model="m"
+            ),
+        )
 
 
 def test_rollback_restores_previous_version(tmp_path):
@@ -79,13 +102,15 @@ def test_rollback_restores_previous_version(tmp_path):
     d = tmp_path / "tools" / "list_pods"
     g = ["git", "-C", str(tmp_path / "tools")]
     subprocess.run([*g, "add", "-A"], check=True)
-    subprocess.run([*g, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "v1"],
-                   check=True)
+    subprocess.run(
+        [*g, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "v1"], check=True
+    )
     v2 = OK + "print('v2')\n"
     reg.write(_manifest("list_pods", hashlib.sha256(v2.encode()).hexdigest()), v2)
     subprocess.run([*g, "add", "-A"], check=True)
-    subprocess.run([*g, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "v2"],
-                   check=True)
+    subprocess.run(
+        [*g, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "v2"], check=True
+    )
     assert "v2" in (d / "run.py").read_text()
     reg.rollback("list_pods", "HEAD~1")
     assert (d / "run.py").read_text() == v1

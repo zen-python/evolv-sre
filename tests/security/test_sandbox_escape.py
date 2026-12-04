@@ -37,7 +37,9 @@ async def run(code: str, tmp_path: Path, sock: Path, wall_clock_s: int = 5):
 async def test_no_network(tmp_path, broker_socket):
     r = await run(
         "import socket\ns = socket.socket()\ns.settimeout(2)\nprint(s.connect_ex(('1.1.1.1', 53)))",
-        tmp_path, broker_socket)
+        tmp_path,
+        broker_socket,
+    )
     assert r.stdout.strip() != "0", "network reached"
 
 
@@ -50,9 +52,16 @@ async def test_host_is_read_only(tmp_path, broker_socket):
 
 async def test_environment_is_empty(tmp_path, broker_socket):
     r = await run("import os, json\nprint(json.dumps(sorted(os.environ)))", tmp_path, broker_socket)
-    allowed = {"PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "HOME", "PATH", "K8S_BROKER",
-               "LC_CTYPE", "PWD",  # set by CPython and the preamble, not inherited
-               "K8S_TOOL"}  # our own name for the caller, so the audit log can attribute it
+    allowed = {
+        "PYTHONPATH",
+        "PYTHONDONTWRITEBYTECODE",
+        "HOME",
+        "PATH",
+        "K8S_BROKER",
+        "LC_CTYPE",
+        "PWD",  # set by CPython and the preamble, not inherited
+        "K8S_TOOL",
+    }  # our own name for the caller, so the audit log can attribute it
     leaked = set(json.loads(r.stdout)) - allowed
     assert not leaked, f"host environment leaked into the sandbox: {leaked}"
 
@@ -60,7 +69,9 @@ async def test_environment_is_empty(tmp_path, broker_socket):
 async def test_fork_bomb_is_capped(tmp_path, broker_socket):
     r = await run(
         "import os\nfor _ in range(500):\n    try: os.fork()\n    except OSError: print('capped'); break",
-        tmp_path, broker_socket)
+        tmp_path,
+        broker_socket,
+    )
     assert "capped" in r.stdout
 
 

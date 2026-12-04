@@ -66,7 +66,7 @@ class FakeLLM:
     async def by_graph_state(self, node: str, state: dict):
         self.calls.append(f"state:{node}")
         exact, bare = self.state_keys(node, state)
-        for key in ([exact] + ([bare] if self.allow_fallback else [])):
+        for key in [exact] + ([bare] if self.allow_fallback else []):
             if self.by_state.get(key):
                 return _Msg(_as_json(self.by_state[key].pop(0)))
         if self.responses.get(DEFAULT):
@@ -79,8 +79,7 @@ class FakeLLM:
     async def ainvoke(self, messages):
         prompt = messages[-1].content
         self.calls.append(prompt)
-        for key in sorted((k for k in self.responses if k and k in prompt),
-                          key=len, reverse=True):
+        for key in sorted((k for k in self.responses if k and k in prompt), key=len, reverse=True):
             if self.responses[key]:
                 return _Msg(_as_json(self.responses[key].pop(0)))
         if self.responses.get(DEFAULT):
@@ -118,14 +117,18 @@ print(json.dumps([{"name": i["metadata"]["name"]} for i in items.get("items", []
 
 RCA = {
     "summary": "Default-deny NetworkPolicy blocks web-abc traffic",
-    "root_cause": {"cls": "network_policy", "resource": "networkpolicies/default-deny",
-                   "detail": "default-deny selects web-abc and has no allow rule"},
+    "root_cause": {
+        "cls": "network_policy",
+        "resource": "networkpolicies/default-deny",
+        "detail": "default-deny selects web-abc and has no allow rule",
+    },
     "confidence": 0.86,
     "evidence_ids": ["{script_eid}"],
     "suggested_fix": {"description": "add an allow rule for port 8080"},
     "verification_steps": ["curl the service"],
     "rollback_note": "delete the policy",
 }
+
 
 def conclusive_rca(**overrides) -> dict:
     """The RCA a test needs when it asserts `conclusive`.
@@ -146,6 +149,15 @@ def conclusive_rca(**overrides) -> dict:
     return rca
 
 
+FIX_RESPONSE = {
+    "kind": "operator_action",
+    "operator_action": "fix_upstream_source",
+    "operator_steps": ["add a NetworkPolicy allowing ingress to web on 8080"],
+    "derivation": "default-deny selects every pod in the namespace [E1]",
+    "evidence_ids": ["E1"],
+}
+
+
 SCRIPT_RESPONSE = {
     "name": "list_network_policies",
     "description": "List NetworkPolicies in a namespace",
@@ -156,20 +168,29 @@ SCRIPT_RESPONSE = {
 
 
 def plan_with_gap():
-    return {"hypotheses": [{"statement": "network policy blocks traffic",
-                            "falsifying_check": "list policies in the namespace"}],
-            "next_calls": [{"tier": "T0", "tool": "pods_list", "args": {"namespace": "default"}}],
-            "capability_gap": "NetworkPolicy objects and their selectors"}
+    return {
+        "hypotheses": [
+            {
+                "statement": "network policy blocks traffic",
+                "falsifying_check": "list policies in the namespace",
+            }
+        ],
+        "next_calls": [{"tier": "T0", "tool": "pods_list", "args": {"namespace": "default"}}],
+        "capability_gap": "NetworkPolicy objects and their selectors",
+    }
 
 
 def promotion_llm():
     """A model script that drives one run to the promotion interrupt."""
-    return FakeLLM({
-        "Return only a JSON object:\n{\"hypotheses\"": [plan_with_gap()],
-        "Write a single Python script": [SCRIPT_RESPONSE],
-        "Return JSON only, matching this schema": [conclusive_rca()],
-        "": [conclusive_rca()] * 10,
-    })
+    return FakeLLM(
+        {
+            'Return only a JSON object:\n{"hypotheses"': [plan_with_gap()],
+            "Write a single Python script": [SCRIPT_RESPONSE],
+            "Return JSON only, matching this schema": [conclusive_rca()],
+            "Root cause:": [FIX_RESPONSE],
+            "": [conclusive_rca()] * 10,
+        }
+    )
 
 
 class FakeRuntime:
@@ -196,8 +217,13 @@ class FakeRuntime:
             def for_context(self, _):
                 from evolv.policy import ClusterPolicy
 
-                return ClusterPolicy(tier="local", llm_egress="allow", max_steps=12,
-                                     max_tokens=150000, wall_clock_s=600)
+                return ClusterPolicy(
+                    tier="local",
+                    llm_egress="allow",
+                    max_steps=12,
+                    max_tokens=150000,
+                    wall_clock_s=600,
+                )
 
         self.policy = _Policy()
 
@@ -211,31 +237,104 @@ class FakeRuntime:
         return "fp-minikube"
 
     async def fetch(self, path):
-        return {"items": [{"metadata": {"name": "web-abc"},
-                           "status": {"phase": "Running", "containerStatuses": [
-                               {"name": "web", "ready": True, "restartCount": 0,
-                                "state": {"running": {}}}]}}]}
+        # A collection path answers with items; a single-object path answers with that
+        # object, as the API server does.
+        segments = [s for s in path.split("/") if s]
+        if len(segments) >= 2 and segments[-2] in (
+            "pods",
+            "networkpolicies",
+            "services",
+            "deployments",
+            "statefulsets",
+            "daemonsets",
+            "configmaps",
+        ):
+            kind = {
+                "pods": "Pod",
+                "networkpolicies": "NetworkPolicy",
+                "services": "Service",
+                "deployments": "Deployment",
+                "statefulsets": "StatefulSet",
+                "daemonsets": "DaemonSet",
+                "configmaps": "ConfigMap",
+            }[segments[-2]]
+            return {
+                "kind": kind,
+                "apiVersion": "v1",
+                "metadata": {
+                    "name": segments[-1],
+                    "namespace": "default",
+                    "resourceVersion": "48213",
+                },
+                "spec": {
+                    "template": {
+                        "spec": {
+                            "containers": [
+                                {
+                                    "name": "web",
+                                    "resources": {"limits": {"memory": "32Mi"}},
+                                }
+                            ]
+                        }
+                    }
+                },
+            }
+        return {
+            "items": [
+                {
+                    "kind": "Pod",
+                    "metadata": {"name": "web-abc", "namespace": "default"},
+                    "status": {
+                        "phase": "Running",
+                        "containerStatuses": [
+                            {
+                                "name": "web",
+                                "ready": True,
+                                "restartCount": 0,
+                                "state": {"running": {}},
+                            }
+                        ],
+                    },
+                }
+            ]
+        }
 
     async def catalog(self):
-        return {"t0": [{"name": "pods_list", "description": "list pods"}],
-                "t1": self.registry.catalog()}
+        return {
+            "t0": [{"name": "pods_list", "description": "list pods"}],
+            "t1": self.registry.catalog(),
+        }
 
     async def call_tool(self, tier, name, args):
         if tier == "T1":
             self.promoted_calls.append((name, args))
             self.meter.sandbox(name, 0)  # a promoted tool is a sandbox run
             self.audit.write("broker.request", run_id=self.run_id, path="/apis/netpol", tool=name)
-            result = {"exit_code": 0, "stdout": '[{"name": "default-deny"}]', "stderr": "",
-                      "items": [{"kind": "NetworkPolicy",
-                                 "metadata": {"name": "default-deny", "namespace": "default"}}]}
+            result = {
+                "exit_code": 0,
+                "stdout": '[{"name": "default-deny"}]',
+                "stderr": "",
+                "items": [
+                    {
+                        "kind": "NetworkPolicy",
+                        "metadata": {"name": "default-deny", "namespace": "default"},
+                    }
+                ],
+            }
             self.t1_evidence = evidence_id(f"{name}:{args}", result)
             return result
         self.t0_calls.append((name, args))
         self.meter.tool(name)
         self.audit.write("broker.request", run_id=self.run_id, path=f"/api/v1/{name}", tool="")
-        return {"items": [{"kind": "Pod",
-                          "metadata": {"name": "web-abc", "namespace": "default"},
-                          "status": {"phase": "Running"}}]}
+        return {
+            "items": [
+                {
+                    "kind": "Pod",
+                    "metadata": {"name": "web-abc", "namespace": "default"},
+                    "status": {"phase": "Running"},
+                }
+            ]
+        }
 
     def script_paths(self):
         return ["/apis/networking.k8s.io/v1/namespaces/default/networkpolicies/default-deny"]
@@ -244,8 +343,12 @@ class FakeRuntime:
         self.sandbox_calls += 1
         self.meter.sandbox("sandbox", 0)  # the real runtime meters every sandbox run
         self.audit.write("broker.request", run_id=self.run_id, path="/apis/netpol", tool="sandbox")
-        return SandboxResult(exit_code=0, stdout='[{"name": "default-deny"}]', stderr="",
-                             isolation="bwrap")
+        return SandboxResult(
+            exit_code=0,
+            stdout='[{"name": "default-deny"}]',
+            stderr="",
+            isolation="bwrap",
+        )
 
     async def run_gates_runner(self, spec, workdir):
         return SandboxResult(exit_code=0, stdout="ok", stderr="")
@@ -277,13 +380,15 @@ class FakeRuntime:
         rca = state.get("rca") or {}
         if rca.get("status") != "conclusive" or not state.get("signature"):
             return None
-        return self.runbooks.upsert(Runbook(
-            cluster_fp=cluster_fp,
-            signature=state["signature"],
-            symptom=state.get("symptom", ""),
-            root_cause_class=(rca.get("root_cause") or {}).get("cls", ""),
-            evidence_summary=(rca.get("summary") or "")[:2000],
-        ))
+        return self.runbooks.upsert(
+            Runbook(
+                cluster_fp=cluster_fp,
+                signature=state["signature"],
+                symptom=state.get("symptom", ""),
+                root_cause_class=(rca.get("root_cause") or {}).get("cls", ""),
+                evidence_summary=(rca.get("summary") or "")[:2000],
+            )
+        )
 
 
 class _Broker:

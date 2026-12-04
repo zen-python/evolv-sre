@@ -109,19 +109,39 @@ def bwrap_argv(spec: SandboxSpec, workdir: Path) -> list[str]:
         # The whole host tree read-only, then only what the script needs on top.
         # The agent home, the kubeconfig and the operator's files are all
         # read-only here; the only writable path is /work.
-        "--ro-bind", "/", "/",
-        "--proc", "/proc",
-        "--dev", "/dev",
-        "--tmpfs", "/tmp",
-        "--dev-bind", str(Path(workdir).resolve()), str(Path(workdir).resolve()),
-        "--chdir", str(Path(workdir).resolve()),
-        "--ro-bind", str(Path(helper).resolve()), str(Path(helper).resolve()),
+        "--ro-bind",
+        "/",
+        "/",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+        "--dev-bind",
+        str(Path(workdir).resolve()),
+        str(Path(workdir).resolve()),
+        "--chdir",
+        str(Path(workdir).resolve()),
+        "--ro-bind",
+        str(Path(helper).resolve()),
+        str(Path(helper).resolve()),
         "--clearenv",
-        "--setenv", "PYTHONPATH", str(Path(helper).resolve()),
-        "--setenv", "PYTHONDONTWRITEBYTECODE", "1",
-        "--setenv", "HOME", "/tmp",
-        "--setenv", "PATH", "/usr/local/bin:/usr/bin:/bin",
-        "--setenv", "K8S_BROKER", spec.broker_addr,
+        "--setenv",
+        "PYTHONPATH",
+        str(Path(helper).resolve()),
+        "--setenv",
+        "PYTHONDONTWRITEBYTECODE",
+        "1",
+        "--setenv",
+        "HOME",
+        "/tmp",
+        "--setenv",
+        "PATH",
+        "/usr/local/bin:/usr/bin:/bin",
+        "--setenv",
+        "K8S_BROKER",
+        spec.broker_addr,
     ]
     if spec.broker_addr.startswith("unix://"):
         sock = spec.broker_addr[len("unix://") :]
@@ -206,7 +226,7 @@ async def run_script(spec: SandboxSpec, workdir: Path, runtime: str | None = Non
     runtime = runtime or available_runtime()
     if runtime == "bwrap":
         if spec.broker_addr.startswith("unix://"):
-            sock = Path(spec.broker_addr[len("unix://"):])
+            sock = Path(spec.broker_addr[len("unix://") :])
             if not sock.exists():
                 return SandboxResult(
                     exit_code=-1,

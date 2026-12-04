@@ -44,7 +44,7 @@ def make_reflect(deps: Any):
                 break
         return {
             "proposed_tool": candidate,
-            "steps": state.get("steps", 0) + 1,
+            "steps": 1,
             "notes": [
                 *state.get("notes", []),
                 f"runbook saved for {rb.signature}; candidate={bool(candidate)}",

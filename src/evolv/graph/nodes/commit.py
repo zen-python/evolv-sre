@@ -42,7 +42,7 @@ def make_commit(deps: Any):
         deps.broker.register_tool(manifest.name, manifest.api_calls)
         return {
             "notes": [*state.get("notes", []), f"promoted {manifest.name} at {path}"],
-            "steps": state.get("steps", 0) + 1,
+            "steps": 1,
         }
 
     return commit_promoted_tool

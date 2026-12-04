@@ -42,6 +42,6 @@ def make_report(deps: Any):
             cls=(rca.get("root_cause") or {}).get("cls"),
             evidence_ids=rca.get("evidence_ids", []),
         )
-        return {"rca": rca, "steps": state.get("steps", 0) + 1}
+        return {"rca": rca, "steps": 1}
 
     return report

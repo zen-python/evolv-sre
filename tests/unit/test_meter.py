@@ -37,7 +37,9 @@ def test_without_usage_the_count_is_marked_estimated():
 
 
 def test_the_status_line_is_one_row_of_what_happened():
-    m = Meter(run_id="r", limits={"steps_limit": 12, "tool_calls_limit": 40, "tokens_limit": 150_000})
+    m = Meter(
+        run_id="r", limits={"steps_limit": 12, "tool_calls_limit": 40, "tokens_limit": 150_000}
+    )
     m.step("intake")
     m.tool("pods_list")
     m.sandbox("script", 0)
