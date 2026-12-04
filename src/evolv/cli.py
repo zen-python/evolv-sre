@@ -249,6 +249,59 @@ def tools(
 
 
 @app.command()
+def live(
+    context: str = typer.Option(None, "--context", "-c", help="the lab context"),
+    scenario: list[str] = typer.Option(None, "--scenario", help="scenario id; repeatable"),
+    runs: int = typer.Option(1, "--runs", help="runs per scenario"),
+    seed: int = typer.Option(0, "--seed", help="names and namespaces are derived from it"),
+    caps: str = typer.Option(None, "--caps", help="run_tokens=..,run_usd=..,session_..=.."),
+    smoke: bool = typer.Option(False, "--smoke", help="one scenario, one run"),
+    plan: bool = typer.Option(False, "--plan", help="print the plan and execute nothing"),
+    confirm: str = typer.Option(None, "--confirm", help="the context name, typed"),
+    yes: bool = typer.Option(False, "--yes", help="skip the typed confirmation"),
+) -> None:
+    """Plan or run a live validation session against the lab. Never touches another cluster."""
+    from evolv.eval.live import commit_of, verify_cluster
+    from evolv.eval.runner_live import Refused, confirm, make_plan, parse_caps
+    from evolv.runtime import Runtime
+
+    try:
+        ctx = context or "agent-lab"
+        chosen = scenario or ["02"]
+        if smoke:
+            chosen, runs = chosen[:1], 1
+        parsed = parse_caps(caps) if caps else None
+        rt = Runtime(context=ctx)
+        fp = asyncio.run(rt.fingerprint(ctx))
+        session_plan = make_plan(
+            context=ctx,
+            fingerprint=fp,
+            scenarios=chosen,
+            caps=parsed,
+            runs=runs,
+            seed=seed,
+            model=rt.model,
+        )
+    except Refused as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from exc
+    typer.echo(f"commit       {commit_of()}")
+    for line in session_plan.lines():
+        typer.echo(line)
+    if plan:
+        typer.echo("plan only: nothing executed")
+        raise typer.Exit(EXIT_OK)
+    try:
+        confirm(session_plan, confirm, yes)
+        verify_cluster(ctx)
+    except Refused as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from exc
+    typer.echo("preflight ok; running is wired in the next commit", err=True)
+    raise typer.Exit(EXIT_OK)
+
+
+@app.command()
 def bootstrap(
     context: str = typer.Option(None, "--context", "-c"),
     apply: bool = typer.Option(False, "--apply", help="apply after preflight and dry-run"),

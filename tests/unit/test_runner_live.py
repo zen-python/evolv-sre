@@ -1,0 +1,117 @@
+"""The live runner refuses to start without a cap, and never against another cluster."""
+
+import pytest
+
+from evolv.eval.harness import Caps
+from evolv.eval.runner_live import (
+    Refused,
+    confirm,
+    make_plan,
+    parse_caps,
+    price_estimate,
+    worst_case,
+)
+
+CAPS = Caps(run_tokens=40_000, run_usd=0.05, session_tokens=200_000, session_usd=1.0)
+
+
+def _plan(**kw):
+    args = dict(
+        context="agent-lab",
+        fingerprint="abc123",
+        scenarios=["02"],
+        caps=CAPS,
+        runs=1,
+        seed=7,
+        model="gpt-6-luna",
+    )
+    args.update(kw)
+    return make_plan(**args)
+
+
+def test_a_plan_lists_what_it_would_do():
+    text = "\n".join(_plan().lines())
+    for needle in (
+        "context      agent-lab",
+        "fingerprint  abc123",
+        "scenarios    02",
+        "namespaces   agent-chaos-02-",
+        "worst case",
+    ):
+        assert needle in text, needle
+
+
+def test_no_session_cap_is_refused():
+    with pytest.raises(Refused, match="session cap is required"):
+        _plan(caps=None)
+
+
+def test_a_zero_or_negative_cap_is_refused():
+    with pytest.raises(Refused, match="session cap must be positive"):
+        _plan(caps=Caps(run_tokens=1, run_usd=0.01, session_tokens=0, session_usd=1.0))
+    with pytest.raises(Refused, match="per-run cap must be positive"):
+        _plan(caps=Caps(run_tokens=0, run_usd=0.01, session_tokens=1, session_usd=1.0))
+
+
+def test_another_cluster_is_refused():
+    with pytest.raises(Refused, match="only against"):
+        _plan(context="prod")
+
+
+def test_caps_parse_from_the_command_line():
+    caps = parse_caps("run_tokens=40000,run_usd=0.05,session_usd=1")
+    assert caps.run_tokens == 40_000 and caps.run_usd == pytest.approx(0.05)
+    assert caps.session_usd == pytest.approx(1.0)
+
+
+def test_an_unknown_or_malformed_cap_is_refused():
+    with pytest.raises(Refused, match="unknown cap"):
+        parse_caps("run_tokenz=1")
+    with pytest.raises(Refused, match="not a number"):
+        parse_caps("run_usd=lots")
+
+
+def test_the_worst_case_is_bounded_by_the_session_cap():
+    assert worst_case(CAPS, 1) == pytest.approx(0.05)
+    assert worst_case(CAPS, 100) == pytest.approx(1.0)
+
+
+def test_the_confirmation_must_be_the_context_name():
+    plan = _plan()
+    confirm(plan, "agent-lab", yes=False)
+    confirm(plan, None, yes=True)
+    with pytest.raises(Refused, match="type the context name"):
+        confirm(plan, "agent", yes=False)
+
+
+def test_the_price_estimate_uses_the_models_rates():
+    assert price_estimate("gpt-6-luna", CAPS) > 0
+
+
+def test_plan_mode_executes_nothing(monkeypatch):
+    """`esre live --plan` prints the plan and stops before any cluster call."""
+    from typer.testing import CliRunner
+
+    import evolv.cli as cli
+    import evolv.runtime as runtime_mod
+
+    calls: list[str] = []
+
+    class _RT:
+        model = "gpt-6-luna"
+
+        def __init__(self, context: str) -> None:
+            calls.append(f"runtime:{context}")
+
+        async def fingerprint(self, context: str) -> str:
+            return "abc123"
+
+    monkeypatch.setattr(runtime_mod, "Runtime", _RT)
+    monkeypatch.setattr(cli, "app", cli.app)
+    result = CliRunner().invoke(
+        cli.app, ["live", "--plan", "--scenario", "02", "--caps", "run_usd=0.05,session_usd=1"]
+    )
+    assert result.exit_code == 0, result.output
+    assert "plan only: nothing executed" in result.output
+    assert "fingerprint  abc123" in result.output
+    assert calls == ["runtime:agent-lab"], "only the fingerprint was read"

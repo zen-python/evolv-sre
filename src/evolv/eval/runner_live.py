@@ -1,0 +1,114 @@
+"""The live runner's decisions, kept apart from the CLI so they can be tested.
+
+It decides *what* a session would do — which scenarios, which namespaces, which caps,
+what it could cost — and refuses to start when a safety input is missing. Executing a
+run is the caller's job, so the fakes can drive every branch.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from evolv.eval.harness import Caps, cost_usd
+from evolv.eval.live import LAB, Naming
+
+
+class Refused(RuntimeError):
+    """A session may not start: a safety input is missing or unsafe."""
+
+
+@dataclass
+class Plan:
+    context: str
+    fingerprint: str
+    scenarios: list[str]
+    namespaces: list[str]
+    caps: Caps
+    runs: int
+    worst_case_usd: float
+    model: str
+    seed: int
+
+    def lines(self) -> list[str]:
+        return [
+            f"context      {self.context}",
+            f"fingerprint  {self.fingerprint}",
+            f"model        {self.model}",
+            f"seed         {self.seed}",
+            f"scenarios    {', '.join(self.scenarios)} ({self.runs} run(s) each)",
+            f"namespaces   {', '.join(self.namespaces)}",
+            f"caps         run_tokens={self.caps.run_tokens} run_usd={self.caps.run_usd:.2f} "
+            f"session_tokens={self.caps.session_tokens} session_usd={self.caps.session_usd:.2f}",
+            f"worst case   ${self.worst_case_usd:.2f}",
+        ]
+
+
+def worst_case(caps: Caps, runs: int) -> float:
+    """The most a session could spend: every run hits its own cap, within the session's."""
+    per_run = min(caps.run_usd * runs, caps.session_usd)
+    return round(per_run, 4)
+
+
+def make_plan(
+    *,
+    context: str,
+    fingerprint: str,
+    scenarios: list[str],
+    caps: Caps | None,
+    runs: int,
+    seed: int,
+    model: str,
+) -> Plan:
+    """Everything a session would do, with the refusals that stop a bad one."""
+    if context != LAB:
+        raise Refused(f"live validation runs only against {LAB!r}, got {context!r}")
+    if caps is None:
+        raise Refused("a session cap is required: pass --caps with run and session limits")
+    if caps.session_usd <= 0 or caps.session_tokens <= 0:
+        raise Refused("the session cap must be positive")
+    if caps.run_usd <= 0 or caps.run_tokens <= 0:
+        raise Refused("the per-run cap must be positive")
+    if runs < 1:
+        raise Refused("at least one run is required")
+    naming = Naming(seed=seed, attempt=1)
+    return Plan(
+        context=context,
+        fingerprint=fingerprint,
+        scenarios=scenarios,
+        namespaces=[naming.namespace(s) for s in scenarios],
+        caps=caps,
+        runs=runs,
+        worst_case_usd=worst_case(caps, runs * len(scenarios)),
+        model=model,
+        seed=seed,
+    )
+
+
+def confirm(plan: Plan, typed: str | None, yes: bool) -> None:
+    """The context name, typed, unless --yes was given."""
+    if yes:
+        return
+    if (typed or "").strip() != plan.context:
+        raise Refused(f"type the context name {plan.context!r} to proceed, or pass --yes")
+
+
+def parse_caps(text: str) -> Caps:
+    """`run_tokens=40000,run_usd=0.05,session_usd=1.00` into Caps."""
+    caps = Caps()
+    for part in (text or "").split(","):
+        if not part.strip():
+            continue
+        name, _, value = part.partition("=")
+        name = name.strip()
+        if not hasattr(caps, name):
+            raise Refused(f"unknown cap {name!r}; known: {sorted(vars(caps))}")
+        try:
+            setattr(caps, name, type(getattr(caps, name))(value))
+        except ValueError as exc:
+            raise Refused(f"cap {name} is not a number: {value!r}") from exc
+    return caps
+
+
+def price_estimate(model: str, caps: Caps) -> float:
+    """A rough upper bound: the session's token cap at the model's rates."""
+    return round(cost_usd(model, caps.session_tokens, 0), 4)
