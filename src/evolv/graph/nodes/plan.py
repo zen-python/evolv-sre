@@ -49,7 +49,9 @@ def make_plan(deps: Any):
         sig = signature_for(snap)
         hints = [
             as_hint(rb)
-            for rb in deps.runbooks.retrieve(state["cluster_fp"], sig, state.get("symptom", ""), 3)
+            for rb in deps.runbooks.retrieve(
+                state["cluster_fp"], sig, state.get("symptom", ""), 3
+            )
         ]
         catalog = await deps.catalog()
         t0 = ", ".join(c["name"] for c in catalog.get("t0", [])) or "none"
@@ -92,7 +94,7 @@ def make_plan(deps: Any):
             "tool_catalog": catalog.get("t0", []) + catalog.get("t1", []),
             "hypotheses": hyps,
             "evidence": [triage_ev],
-            "steps": state.get("steps", 0) + 1,
+            "steps": 1,
             "next_calls": plan.get("next_calls", [])[:5],
             "capability_gap": plan.get("capability_gap", ""),
             "notes": [

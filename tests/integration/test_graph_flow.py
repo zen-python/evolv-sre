@@ -5,6 +5,7 @@ from langgraph.types import Command
 from evolv.graph.builder import build_graph
 from evolv.tools.manifest import ToolRegistry
 from tests.conftest import (
+    FIX_RESPONSE,
     NETPOL_SCRIPT,
     SCRIPT_RESPONSE,
     FakeLLM,
@@ -20,19 +21,31 @@ def _t1_rca(deps):
 
 
 def plan_without_gap():
-    return {"hypotheses": [{"statement": "policy present", "falsifying_check": "list policies"}],
-            "next_calls": [{"tier": "T1", "tool": "list_network_policies",
-                            "args": {"namespace": "default"}}],
-            "capability_gap": ""}
+    return {
+        "hypotheses": [
+            {"statement": "policy present", "falsifying_check": "list policies"}
+        ],
+        "next_calls": [
+            {
+                "tier": "T1",
+                "tool": "list_network_policies",
+                "args": {"namespace": "default"},
+            }
+        ],
+        "capability_gap": "",
+    }
 
 
 def _llm():
-    return FakeLLM({
-        "Return only a JSON object:\n{\"hypotheses\"": [plan_with_gap()],
-        "Write a single Python script": [SCRIPT_RESPONSE],
-        "Return JSON only, matching this schema": [conclusive_rca()],
-        "": [conclusive_rca()] * 10,
-    })
+    return FakeLLM(
+        {
+            'Return only a JSON object:\n{"hypotheses"': [plan_with_gap()],
+            "Write a single Python script": [SCRIPT_RESPONSE],
+            "Return JSON only, matching this schema": [conclusive_rca()],
+            "Root cause:": [FIX_RESPONSE],
+            "": [conclusive_rca()] * 10,
+        }
+    )
 
 
 async def test_full_run_with_promotion_and_second_run_uses_tool(tmp_path, monkeypatch):
@@ -41,8 +54,12 @@ async def test_full_run_with_promotion_and_second_run_uses_tool(tmp_path, monkey
     deps = FakeRuntime(tmp_path, llm)
     graph = build_graph(deps, checkpointer=deps.checkpointer)
     cfg = {"configurable": {"thread_id": "fp-minikube:t1"}}
-    state = {"context": "minikube", "namespace": "default",
-             "target": "networkpolicies/default-deny", "symptom": "web service times out"}
+    state = {
+        "context": "minikube",
+        "namespace": "default",
+        "target": "networkpolicies/default-deny",
+        "symptom": "web service times out",
+    }
 
     out = await graph.ainvoke(state, cfg, durability="sync")
     assert out.get("__interrupt__"), "promotion must interrupt for review"
@@ -61,7 +78,9 @@ async def test_full_run_with_promotion_and_second_run_uses_tool(tmp_path, monkey
     assert "# edited" in out["__interrupt__"][0].value["diff"]
     assert deps.registry.scan() == {}
 
-    out = await graph.ainvoke(Command(resume={"action": "approve", "approver": "alice"}), cfg)
+    out = await graph.ainvoke(
+        Command(resume={"action": "approve", "approver": "alice"}), cfg
+    )
     assert out["rca"]["status"] == "conclusive"
     assert out["rca"]["root_cause"]["cls"] == "network_policy"
     assert "list_network_policies" in deps.registry.scan()
@@ -77,13 +96,18 @@ async def test_full_run_with_promotion_and_second_run_uses_tool(tmp_path, monkey
 
     # Run 2: the planner sees the promoted tool, no synthesis, T1 invoked.
     cfg2 = {"configurable": {"thread_id": "fp-minikube:t2"}}
-    llm.set({"Return only a JSON object": [plan_without_gap()],
-             "Return JSON only, matching this schema": [lambda: _t1_rca(deps)],
-             "": [lambda: _t1_rca(deps)] * 3})
+    llm.set(
+        {
+            "Return only a JSON object": [plan_without_gap()],
+            "Return JSON only, matching this schema": [lambda: _t1_rca(deps)],
+            "Root cause:": [FIX_RESPONSE],
+            "": [lambda: _t1_rca(deps)] * 3,
+        }
+    )
     out2 = await graph.ainvoke(state, cfg2, durability="sync")
     assert deps.sandbox_calls == 1, "run 2 never enters synthesize_and_sandbox"
     assert deps.promoted_calls == [("list_network_policies", {"namespace": "default"})]
-    assert "Return only a JSON object:\n{\"hypotheses\"" in "\n".join(llm.calls)
+    assert 'Return only a JSON object:\n{"hypotheses"' in "\n".join(llm.calls)
     assert out2["rca"]["status"] == "conclusive", out2["rca"]
     ledger = out2["evidence"]
     ids = {e["id"] for e in ledger}
@@ -96,8 +120,12 @@ async def test_reject_writes_nothing(tmp_path, monkeypatch):
     deps = FakeRuntime(tmp_path, _llm())
     graph = build_graph(deps, checkpointer=deps.checkpointer)
     cfg = {"configurable": {"thread_id": "fp-minikube:t3"}}
-    await graph.ainvoke({"context": "minikube", "namespace": "default", "symptom": "timeouts"}, cfg)
-    out = await graph.ainvoke(Command(resume={"action": "reject", "note": "not generic"}), cfg)
+    await graph.ainvoke(
+        {"context": "minikube", "namespace": "default", "symptom": "timeouts"}, cfg
+    )
+    out = await graph.ainvoke(
+        Command(resume={"action": "reject", "note": "not generic"}), cfg
+    )
     assert deps.registry.scan() == {}
     assert out["review_decision"]["action"] == "reject"
     assert not any(r["event"] == "tool.promoted" for r in deps.audit.records())
@@ -108,7 +136,9 @@ async def test_tampered_tool_is_refused_after_promotion(tmp_path, monkeypatch):
     deps = FakeRuntime(tmp_path, _llm())
     graph = build_graph(deps, checkpointer=deps.checkpointer)
     cfg = {"configurable": {"thread_id": "fp-minikube:t4"}}
-    await graph.ainvoke({"context": "minikube", "namespace": "default", "symptom": "x"}, cfg)
+    await graph.ainvoke(
+        {"context": "minikube", "namespace": "default", "symptom": "x"}, cfg
+    )
     await graph.ainvoke(Command(resume={"action": "approve"}), cfg)
     run_py = tmp_path / "tools" / "list_network_policies" / "run.py"
     run_py.write_text(run_py.read_text() + "print('pwned')\n")

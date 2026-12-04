@@ -8,6 +8,7 @@ from langgraph.graph import END, START, StateGraph
 
 from evolv.graph.nodes.commit import make_commit
 from evolv.graph.nodes.execute import make_execute
+from evolv.graph.nodes.finalize import make_finalize
 from evolv.graph.nodes.intake import make_intake
 from evolv.graph.nodes.plan import make_plan
 from evolv.graph.nodes.propose import make_propose
@@ -68,6 +69,7 @@ def build_graph(deps: Any, checkpointer: Any = None):
     g.add_node("synthesize_and_sandbox", make_synthesize(deps))
     g.add_node("validate_findings", make_validate(deps))
     g.add_node("propose_fix", make_propose(deps))
+    g.add_node("finalize_status", make_finalize(deps))
     g.add_node("reflect", make_reflect(deps))
     g.add_node("review_promotion", make_review(deps))
     g.add_node("commit_promoted_tool", make_commit(deps))
@@ -95,7 +97,8 @@ def build_graph(deps: Any, checkpointer: Any = None):
         route_after_validate,
         ["propose_fix", "triage_and_plan", "report"],
     )
-    g.add_edge("propose_fix", "reflect")
+    g.add_edge("propose_fix", "finalize_status")
+    g.add_edge("finalize_status", "reflect")
     g.add_conditional_edges(
         "reflect",
         lambda s: "review_promotion" if s.get("proposed_tool") else "report",

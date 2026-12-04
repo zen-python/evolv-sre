@@ -63,8 +63,12 @@ def make_execute(deps: Any):
         used = len(calls)
         budget = dict(state["budget"])
         budget["tool_calls"] += used
-        budget["steps"] = state.get("steps", 0)
+        budget["steps"] = (
+            0  # steps add through their own reducer; this is a check value
+        )
+        budget["steps"] = state.get("steps", 0)  # for the check only
         exhausted = budget_exhausted(budget)
+        budget["steps"] = 0  # and never into the delta
         return {
             "evidence": evidence,
             "seen_calls": seen,

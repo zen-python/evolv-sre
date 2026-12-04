@@ -48,7 +48,9 @@ def make_synthesize(deps: Any):
             symptom=state.get("symptom", ""),
             namespace=state.get("namespace", "default"),
             target=state.get("target", "-"),
-            evidence=truncate(json.dumps(state.get("evidence", [])[-6:], default=str), 3000),
+            evidence=truncate(
+                json.dumps(state.get("evidence", [])[-6:], default=str), 3000
+            ),
             repair=repair,
         )
         out = await deps.llm_json(prompt, state, key="script")
@@ -67,7 +69,7 @@ def make_synthesize(deps: Any):
                 "public_scripts": [{**refused, "code": "(refused by lint)"}],
                 "repair_attempts": attempts + 1,
                 "validation_errors": list(lint.errors),
-                "steps": state.get("steps", 0) + 1,
+                "steps": 1,
             }
         result = await deps.run_sandbox(code)
         sha = evidence_id(f"script:{out.get('name')}", {"stdout": result.stdout})
@@ -102,7 +104,7 @@ def make_synthesize(deps: Any):
             ],
             "repair_attempts": 0 if result.ok else attempts + 1,
             "validation_errors": [] if result.ok else [truncate(result.stderr, 500)],
-            "steps": state.get("steps", 0) + 1,
+            "steps": 1,
             "notes": [
                 *state.get("notes", []),
                 f"sandbox exit {result.exit_code} ({result.isolation})",
@@ -118,6 +120,8 @@ async def run_sandbox_script(code: str, broker_addr: str) -> Any:
     with tempfile.TemporaryDirectory(prefix="evolv-") as td:
         Path(td, "run.py").write_text(code)
         spec = SandboxSpec(
-            script=code, broker_addr=broker_addr, wall_clock_s=settings().sandbox_wall_clock_s
+            script=code,
+            broker_addr=broker_addr,
+            wall_clock_s=settings().sandbox_wall_clock_s,
         )
         return await run_script(spec, Path(td))

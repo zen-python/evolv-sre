@@ -16,7 +16,7 @@ from evolv.graph.evidence import evidence_id, truncate
 from evolv.graph.fix import FixProposal, ObjRef, validate_proposal
 from evolv.graph.patchable import MAX_PATCH_OPS, path_allowed
 from evolv.graph.state import AgentState
-from evolv.graph.subjects import from_path, from_result
+from evolv.graph.subjects import from_path, from_result, normalize_kind
 
 PROPOSE_PROMPT = """\
 Root cause: {cls} on {resource}
@@ -144,9 +144,9 @@ def make_propose(deps: Any):
         rc = rca.get("root_cause") or {}
         cls = rc.get("cls", "")
         if rca.get("status") == "healthy" or not cls:
-            return {"fix": None, "steps": state.get("steps", 0) + 1}
+            return {"fix": None, "steps": 1}
         ref = ObjRef(
-            kind=(rc.get("resource") or "/").split("/")[0],
+            kind=normalize_kind((rc.get("resource") or "/").split("/")[0]),
             name=(rc.get("resource") or "").split("/")[-1],
             namespace=state.get("namespace") or "default",
         )
@@ -211,6 +211,12 @@ def make_propose(deps: Any):
         elif proposal.get("kind") == "operator_action":
             fix = {**proposal, "cls": cls, "target": ref.__dict__}
         if fix is not None:
+            # A fix rests on the live read above all: a proposal that cites nothing
+            # from it is resting on a snapshot that may be stale.
+            ids = list(fix.get("evidence_ids") or [])
+            if live_ev["id"] not in ids:
+                ids.append(live_ev["id"])
+            fix["evidence_ids"] = ids
             parsed = FixProposal(**fix)
             errs = validate_proposal(
                 parsed,
@@ -223,7 +229,7 @@ def make_propose(deps: Any):
             "evidence": [live_ev],
             "fix": fix,
             "fix_errors": errors,
-            "steps": state.get("steps", 0) + 1,
+            "steps": 1,
         }
 
     return propose_fix

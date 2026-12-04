@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from evolv.graph import confidence as confidence_mod
-from evolv.graph import fix as fix_mod
 from evolv.graph import questions as questions_mod
 from evolv.graph.evidence import truncate, validate_rca
 from evolv.graph.state import AgentState, budget_exhausted
@@ -59,16 +58,16 @@ def make_validate(deps: Any):
         )  # a check, not a delta: the reducer adds steps
         exhausted = budget_exhausted(budget)
         rca["answerable_questions"] = len(calls)
-        status, reasons = fix_mod.resolve_status(
-            rca,
-            evidence,
-            {"exhausted": bool(exhausted), "can_loop": questions_mod.may_loop(state)},
-            fix_mod.proposal_from_state(state) or fix_mod._action_from_rca(rca),
-        )
-        rca["status"] = status
-        rca["status_reasons"] = reasons
-        if status != "conclusive":
-            errors.append(f"not conclusive: {', '.join(reasons) or 'unspecified'}")
+        # The loop decision belongs here: it decides routing, not the verdict.
+        if calls:
+            if questions_mod.may_loop(state):
+                errors.append(
+                    f"answerable open questions remain ({len(calls)}); answer them with tools"
+                )
+            else:
+                errors.append(
+                    "open questions unanswered: budget reserved for the report"
+                )
         rca["confidence"] = confidence_mod.assess(rca, evidence)["level"]
         rca["confidence_detail"] = confidence_mod.assess(rca, evidence)
         return {
@@ -79,7 +78,7 @@ def make_validate(deps: Any):
             **(questions_mod.record_loop(state) if errors and calls else {}),
             "inconclusive_reason": exhausted,
             "budget": budget,
-            "steps": state.get("steps", 0) + 1,
+            "steps": 1,
         }
 
     return validate_findings

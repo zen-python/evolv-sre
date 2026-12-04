@@ -23,7 +23,8 @@ def make_commit(deps: Any):
                 "notes": [*state.get("notes", []), "promotion refused: lint failed"],
             }
         params = {
-            k: Param(**v) if isinstance(v, dict) else v for k, v in raw.get("params", {}).items()
+            k: Param(**v) if isinstance(v, dict) else v
+            for k, v in raw.get("params", {}).items()
         }
         manifest = new_manifest(
             name=raw["name"],
@@ -38,11 +39,13 @@ def make_commit(deps: Any):
                 deps.model,
             ),
         )
-        path = commit_tool(deps.registry, manifest, raw["script"], deps.approver, deps.audit)
+        path = commit_tool(
+            deps.registry, manifest, raw["script"], deps.approver, deps.audit
+        )
         deps.broker.register_tool(manifest.name, manifest.api_calls)
         return {
             "notes": [*state.get("notes", []), f"promoted {manifest.name} at {path}"],
-            "steps": state.get("steps", 0) + 1,
+            "steps": 1,
         }
 
     return commit_promoted_tool

@@ -24,7 +24,9 @@ def make_reflect(deps: Any):
         )
         deps.runbooks.upsert(rb)
         candidate = None
-        scripts = [s for s in state.get("ephemeral_scripts", []) if s.get("exit_code") == 0]
+        scripts = [
+            s for s in state.get("ephemeral_scripts", []) if s.get("exit_code") == 0
+        ]
         cited = set(rca.get("evidence_ids") or [])
         for s in scripts:
             if cited & set(s.get("evidence_ids") or []):
@@ -44,7 +46,7 @@ def make_reflect(deps: Any):
                 break
         return {
             "proposed_tool": candidate,
-            "steps": state.get("steps", 0) + 1,
+            "steps": 1,
             "notes": [
                 *state.get("notes", []),
                 f"runbook saved for {rb.signature}; candidate={bool(candidate)}",
