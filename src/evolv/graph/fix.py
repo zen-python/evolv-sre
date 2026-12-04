@@ -218,14 +218,6 @@ def resolve_status(
         reasons.append("budget_exhausted")
         status = _lowest(status, "inconclusive")
 
-    cited = set(rca.get("evidence_ids") or [])
-    unscoped = [e["id"] for e in evidence if e["id"] in cited and not e.get("subjects")]
-    if unscoped:
-        # A citation whose evidence names no object cannot be checked against the
-        # target, so it cannot carry a conclusion. Fail closed is tracked separately.
-        reasons.append("citation_unscoped")
-        status = _lowest(status, "likely")
-
     calls = int(rca.get("answerable_questions") or 0)
     if calls:
         if budget.get("can_loop"):

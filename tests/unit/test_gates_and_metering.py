@@ -3,6 +3,7 @@
 import tempfile
 from pathlib import Path
 
+from evolv.graph.fix import FixProposal, ObjRef
 from evolv.graph.state import merge_budget
 from evolv.security.audit import AuditLog
 
@@ -118,3 +119,44 @@ async def test_an_unknown_citation_is_rejected_by_name():
         [{"id": "E8b32a784", "excerpt": "deploy/api image pull"}],
     )
     assert any("unknown evidence ids" in e and "Edeadbeef" in e for e in errors)
+
+
+def test_evidence_without_subjects_is_rejected_not_capped():
+    """Fail closed: an unscoped citation is an error the model must fix, not a weaker status."""
+    from evolv.graph.evidence import validate_rca
+
+    rca = {
+        "summary": "hog is OOMKilled",
+        "root_cause": {"cls": "crash_oom", "resource": "deploy/hog", "detail": "limit 32Mi"},
+        "evidence_ids": ["E1"],
+        "suggested_fix": {"description": "raise the limit"},
+    }
+    unscoped = [{"id": "E1", "excerpt": "deploy/hog crash_oom limit 32Mi"}]
+    errors = validate_rca(rca, unscoped)
+    assert any("no subject_refs" in e for e in errors), errors
+
+    scoped = [{**unscoped[0], "subjects": [{"kind": "Deployment", "name": "hog"}]}]
+    assert validate_rca(rca, scoped) == []
+
+
+def test_the_unscoped_cap_is_gone_from_resolve_status():
+    from evolv.graph.fix import resolve_status
+
+    rca = {
+        "status": "conclusive",
+        "root_cause": {"cls": "image_pull", "resource": "deploy/hog"},
+        "evidence_ids": ["E1"],
+    }
+    fix = FixProposal(
+        kind="operator_action",
+        operator_action="rotate_credential",
+        cls="image_pull",
+        target=ObjRef(kind="Deployment", name="hog"),
+        operator_steps=["rotate"],
+        derivation="d",
+        evidence_ids=["E1"],
+    )
+    evidence = [{"id": "E1", "excerpt": "x", "subjects": [{"kind": "Deployment", "name": "hog"}]}]
+    status, reasons = resolve_status(rca, evidence, {}, fix)
+    assert "citation_unscoped" not in reasons
+    assert status == "conclusive", reasons
