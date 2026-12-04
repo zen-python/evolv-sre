@@ -101,3 +101,70 @@ A skipped live test is not a pass. The definition of done carries a separate lin
 
 CI prints the skip reason (`skipped: needs agent-lab`) for both live tests so the gap is visible in
 every run rather than assumed closed.
+
+## 7. Patch guardrails, as shipped (UX-2)
+
+A fix is proposed after validation and decided by `finalize_status`, which is the only place a
+status is set: `validate_findings` -> `propose_fix` -> `finalize_status` -> `reflect` -> `report`.
+
+### 7.1 What a fix may touch
+
+The target comes from the owner chain in evidence, never from the model: a Pod-rooted finding
+resolves to the controller whose name its pods carry, and only when the evidence names it. A read
+that returns another kind is refused. Container paths resolve per kind (`/spec/template/spec`, or
+`/spec/jobTemplate/spec/template/spec` for a CronJob).
+
+### 7.2 Allowlist per failure class
+
+| Class                            | Paths                                                                                   |
+| -------------------------------- | --------------------------------------------------------------------------------------- |
+| `crash_oom`                      | `<root>/containers/*/resources`                                                         |
+| `crash_exit`                     | `<root>/containers/*/{env,envFrom}`                                                     |
+| `image_pull`                     | `<root>/containers/*/image`, `<root>/initContainers/*/image`, `<root>/imagePullSecrets` |
+| `config_missing_reference`       | `<root>/containers/*/{env,envFrom,volumeMounts}`, `<root>/volumes`                      |
+| `scheduling_resources`           | `<root>/containers/*/resources`, `nodeSelector`, `tolerations`, `spec/replicas`         |
+| `scheduling_taint`               | `tolerations`, `nodeSelector`                                                           |
+| `scheduling_pvc`, `volume_mount` | `<root>/volumes`, `<root>/containers/*/volumeMounts`                                    |
+| `network_selector`               | `spec/selector`, `spec/ports`                                                           |
+| `network_policy`                 | `spec/{ingress,egress,podSelector}`                                                     |
+| `ingress_backend`                | `spec/{rules,tls,defaultBackend}`                                                       |
+| `probe`                          | `<root>/containers/*/{readinessProbe,livenessProbe,startupProbe}`                       |
+| `quota`, `limits_rejected`       | `spec/hard`, `spec/limits`                                                              |
+| `rollout_stuck`                  | `spec/paused` only; the default fix is an `operator_action` (`rollout undo`)            |
+| `autoscaling`                    | `spec/{minReplicas,maxReplicas,metrics}`                                                |
+| `init_stuck`                     | `<root>/initContainers/*/{command,args}`                                                |
+| `pdb_blocking`                   | `spec/{minAvailable,maxUnavailable}`                                                    |
+
+`quota`, `limits_rejected`, `pdb_blocking` and `network_policy` are always **high** risk with an
+approver note: they change policy someone else owns.
+
+### 7.3 Denylists inside allowed paths
+
+`hostPath`; container runtime sockets; wildcard tolerations; allow-all and `0.0.0.0/0` network
+policy rules; an image change that moves the registry or repository (tag and digest only; `:latest`
+warns); `replicas <= 0`; env entries whose name looks like a credential (one pattern list, shared
+with redaction) or that introduce a `valueFrom` reference not present in the pre-state; any value
+that also appears in cluster-originated text.
+
+### 7.4 Quantity rules
+
+`quantity_direction` returns `increase`, `decrease`, `unknown` or nothing, and `unknown` is never
+read as "no change": an unparseable or unmodelled quantity is **at least medium** risk. An increase
+whose node allocatable was not read is medium; a `limits` decrease is flagged as a possible OOM.
+Node headroom is `status.allocatable` minus the requests of the pods already on the node; when that
+read fails the proposal records `unchecked: [node_allocatable]` instead of claiming it checked.
+
+### 7.5 Rejection and retry
+
+A refused proposal returns a structured code (`path_not_allowed`, `repo_change_denied`,
+`env_new_reference`, `patch_does_not_apply`, `numeric_rejected`, ...) plus a short message and what
+to do instead. The model gets at most two corrections, each counted in the meter and the budget; an
+unresolved proposal falls back to an `operator_action` carrying the refused patch and its errors,
+so the operator is never left with nothing.
+
+### 7.6 Counters
+
+`steps` counts node executions and **excludes `intake`**, which is run setup. There is one step
+counter (`state["steps"]`); the budget keeps no copy, because a copy written into an adding reducer
+doubled the count. Evidence ids are sequential per run (`E1`, `E2`, ...) and a citation whose
+evidence carries no `subject_refs` is rejected, not capped.
