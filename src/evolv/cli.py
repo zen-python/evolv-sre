@@ -11,7 +11,9 @@ import typer
 
 from evolv.eval.scoring import summarize
 
-app = typer.Typer(add_completion=False, help="Evolv-SRE: An Evolving SRE Agent for Kubernetes.")
+app = typer.Typer(
+    add_completion=False, help="Evolv-SRE: An Evolving SRE Agent for Kubernetes."
+)
 
 EXIT_OK = 0
 EXIT_FAIL = 1
@@ -30,7 +32,9 @@ def ci_verdict(rca: dict, allow_inconclusive: bool = False) -> tuple[str, int]:
     status = rca.get("status")
     cls = (rca.get("root_cause") or {}).get("cls")
     if status == "conclusive":
-        return ("healthy", EXIT_OK) if cls in ("healthy", None) else ("fault", EXIT_FAIL)
+        return (
+            ("healthy", EXIT_OK) if cls in ("healthy", None) else ("fault", EXIT_FAIL)
+        )
     return ("inconclusive", EXIT_OK if allow_inconclusive else EXIT_INCONCLUSIVE)
 
 
@@ -58,6 +62,8 @@ async def _diagnose(
     allow_inconclusive: bool = False,
     summary: Path | None = None,
     record: Path | None = None,
+    canary_file: Path | None = None,
+    accept_unscanned: bool = False,
 ) -> int:
     from evolv.graph.builder import build_graph
     from evolv.graph.llm import EgressDenied
@@ -83,10 +89,17 @@ async def _diagnose(
                 rt._llm = RecordedModel(inner=rt._llm)
             result = await graph.ainvoke(state, thread, durability="sync")
             if record is not None:
-                from evolv.eval.record import fixture, save
+                from evolv.eval.record import canaries_for, fixture, save
 
-                save(record, fixture(rt._llm.exchanges, scenario=symptom or ns,
-                                     canaries=[]))
+                save(
+                    record,
+                    fixture(
+                        rt._llm.exchanges,
+                        scenario=symptom or ns,
+                        canaries=canaries_for(canary_file),
+                        accept_unscanned=accept_unscanned,
+                    ),
+                )
             interrupts = result.get("__interrupt__") or []
             if interrupts:
                 if ci:
@@ -107,11 +120,16 @@ async def _diagnose(
                             + "\n"
                         )
                     typer.echo(
-                        "promotion queued for review: run the TUI to approve or reject", err=True
+                        "promotion queued for review: run the TUI to approve or reject",
+                        err=True,
                     )
         rca = result.get("rca") or {}
         markdown = render(
-            rca, result.get("evidence", []), context, result.get("cluster_fp", ""), symptom
+            rca,
+            result.get("evidence", []),
+            context,
+            result.get("cluster_fp", ""),
+            symptom,
         )
         if out:
             out.write_text(markdown)
@@ -160,11 +178,25 @@ def diagnose(
         False, "--ci", help="gate mode: exit 0 healthy, 1 fault, 2 inconclusive"
     ),
     allow_inconclusive: bool = typer.Option(
-        False, "--allow-inconclusive", help="with --ci, exit 0 when the agent cannot tell"
+        False,
+        "--allow-inconclusive",
+        help="with --ci, exit 0 when the agent cannot tell",
     ),
-    summary: Path = typer.Option(None, "--summary", help="with --ci, write the JSON verdict here"),
+    summary: Path = typer.Option(
+        None, "--summary", help="with --ci, write the JSON verdict here"
+    ),
     record: Path = typer.Option(
         None, "--record", help="save a redacted replay fixture of this run here"
+    ),
+    canary_file: Path = typer.Option(
+        None,
+        "--canary-file",
+        help="values that must never appear in a recorded fixture",
+    ),
+    accept_unscanned: bool = typer.Option(
+        False,
+        "--i-accept-unscanned-fixture",
+        help="record even with no canaries; the fixture is marked unscanned",
     ),
 ) -> None:
     """Diagnose a symptom and print the RCA. Never changes the cluster."""
@@ -219,14 +251,20 @@ def tools(
     elif action == "rollback" and name and version:
         reg.rollback(name, version)
     else:
-        raise typer.BadParameter("usage: tools [list|disable|rollback] --name X [--version V]")
+        raise typer.BadParameter(
+            "usage: tools [list|disable|rollback] --name X [--version V]"
+        )
 
 
 @app.command()
 def bootstrap(
     context: str = typer.Option(None, "--context", "-c"),
-    apply: bool = typer.Option(False, "--apply", help="apply after preflight and dry-run"),
-    confirm: str = typer.Option(None, "--confirm", help="the context name, for non-local tiers"),
+    apply: bool = typer.Option(
+        False, "--apply", help="apply after preflight and dry-run"
+    ),
+    confirm: str = typer.Option(
+        None, "--confirm", help="the context name, for non-local tiers"
+    ),
     remove: bool = typer.Option(False, "--remove"),
 ) -> None:
     """Preflight, dry-run, apply and verify the read-only identity."""
@@ -254,7 +292,9 @@ def bootstrap(
         typer.echo(f"tier {tier}; to apply: --apply --confirm {ctx}")
         raise typer.Exit(EXIT_OK if step.ok else EXIT_FAIL)
     if tier != "local" and confirm != ctx:
-        typer.echo(f"type the context name to proceed: --apply --confirm {ctx}", err=True)
+        typer.echo(
+            f"type the context name to proceed: --apply --confirm {ctx}", err=True
+        )
         raise typer.Exit(EXIT_ERROR)
     steps = boot.run(ctx, tier, confirm)
     for step in steps:
@@ -279,7 +319,9 @@ def eval_cmd(
         raise typer.Exit(EXIT_ERROR) from exc
     summary = summarize(rows, k=k)
     if as_json:
-        typer.echo(json.dumps({"summary": summary, "rows": rows}, indent=2, default=str))
+        typer.echo(
+            json.dumps({"summary": summary, "rows": rows}, indent=2, default=str)
+        )
     else:
         for row in rows:
             mark = "pass" if row["passed"] else "FAIL"

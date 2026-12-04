@@ -13,8 +13,12 @@ from threading import Thread
 import pytest
 
 
-def test_the_t0_http_path_is_get_only(tmp_path):
-    """The only verb the T0 client can emit is GET: a fake server records what arrives."""
+def test_the_k8s_ro_client_path_is_get_only(tmp_path):
+    """Covers the client path the agent controls, not the Go MCP server itself.
+
+    What this pins is that the HTTP client the sandbox uses for T0-shaped reads can
+    only emit GET. The server is exercised by the live tests below.
+    """
     seen: list[str] = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -39,7 +43,9 @@ def test_the_t0_http_path_is_get_only(tmp_path):
     try:
         from evolv.sandbox.k8s_ro import _TcpHTTPConnection
 
-        conn = _TcpHTTPConnection(f"http://127.0.0.1:{server.server_port}", "cap", tool="pods_list")
+        conn = _TcpHTTPConnection(
+            f"http://127.0.0.1:{server.server_port}", "cap", tool="pods_list"
+        )
         status, body = conn.request("/api/v1/pods")
         assert status == 200 and b"items" in body
     finally:
@@ -51,5 +57,16 @@ def test_the_t0_http_path_is_get_only(tmp_path):
 @pytest.mark.skip(reason="needs agent-lab")
 def test_mcp_call_lines_match_the_api_server_audit(tmp_path):
     """Live comparison: every mcp.call line has a matching GET in the API server's log."""
-    raise AssertionError("run with agent-lab: compare audit.jsonl mcp.call lines with "
-                         "/var/log/kubernetes/audit.log for the same window")
+    raise AssertionError(
+        "run with agent-lab: compare audit.jsonl mcp.call lines with "
+        "/var/log/kubernetes/audit.log for the same window"
+    )
+
+
+@pytest.mark.live
+@pytest.mark.skip(reason="needs the pinned Go MCP server: skipped: needs agent-lab")
+def test_the_pinned_mcp_server_registers_no_mutating_tool():
+    """v3 definition of done: the baseline server registers no mutating tool."""
+    raise AssertionError(
+        "start EVOLV_MCP_COMMAND, list its tools, assert is_read_only() for every one"
+    )
