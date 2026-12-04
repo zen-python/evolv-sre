@@ -156,12 +156,30 @@ def run_scenario(
     """One scenario attempt: metered, cleaned up, and never allowed to overrun a cap."""
     meter.start_run()
     before_tokens, before_usd = meter.session_tokens, meter.session_usd
+    out: dict = {}
+    aborted: str | None = None
     try:
         out = run()
+    except BudgetExceeded as exc:
+        # An abort is a result too: the spend still counts against the session, the
+        # record says why, and cleanup runs.
+        aborted = exc.reason
     finally:
         cleanup()
     tokens = meter.session_tokens - before_tokens
     usd = meter.session_usd - before_usd
+    if aborted:
+        return RunRecord(
+            scenario=scenario,
+            attempt=attempt,
+            model=meter.model,
+            tokens=tokens,
+            usd=round(usd, 6),
+            steps=int(out.get("steps", 0) or 0),
+            status="aborted",
+            category=f"budget_exceeded:{aborted}",
+            held_out=scenario in HELD_OUT,
+        )
     return RunRecord(
         scenario=scenario,
         attempt=attempt,

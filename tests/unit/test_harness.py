@@ -149,3 +149,18 @@ def test_a_scripted_edit_that_matches_nothing_is_refused(tmp_path):
         edit.apply(target, "def g(", "def h(")
     with pytest.raises(SystemExit, match="found 3"):
         edit.apply(target, "a", "c", count=1)
+
+
+def test_a_cost_cap_abort_still_records_a_run_and_cleans_up():
+    cleaned = []
+    meter = Meter(caps=Caps(run_usd=0.00001), model="gpt-6-luna")
+
+    def run() -> dict:
+        meter.add(100_000, 0)
+        return {"steps": 1}
+
+    rec = run_scenario("02", 1, meter=meter, run=run, cleanup=lambda: cleaned.append(True))
+    assert cleaned == [True], "cleanup runs on an abort"
+    assert rec.category == "budget_exceeded:run_usd" and rec.status == "aborted"
+    assert meter.session_usd > 0, "the spend counts toward the session cap"
+    assert meter.session_tokens > 0
