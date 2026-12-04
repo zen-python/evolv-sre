@@ -49,7 +49,10 @@ OPERATOR_ACTIONS: dict[str, tuple[str, ...]] = {
     "provision_storage": ("scheduling_pvc", "volume_mount"),
     "rotate_credential": ("image_pull", "config_missing_reference", "app_rbac"),
     "fix_upstream_source": (
-        "network_policy", "ingress_backend", "config_missing_reference", "admission_webhook",
+        "network_policy",
+        "ingress_backend",
+        "config_missing_reference",
+        "admission_webhook",
     ),
     "remove_finalizer": ("finalizer_stuck", "namespace_terminating"),
     "restart_controller": ("cron_stale", "rollout_stuck"),
@@ -75,6 +78,17 @@ class FixProposal(BaseModel):
     managed_by: str | None = None
     cls: str = ""  # the failure class the proposal addresses
     detail: str = ""  # free text, never what makes a proposal valid
+
+
+def proposal_from_state(state: dict) -> FixProposal | None:
+    """The one path: whatever propose_fix stored, parsed, or nothing."""
+    raw = state.get("fix")
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return FixProposal(**raw)
+    except ValueError:
+        return None
 
 
 def _action_from_rca(rca: dict) -> FixProposal | None:
@@ -107,7 +121,9 @@ def _action_from_rca(rca: dict) -> FixProposal | None:
 
 
 def validate_proposal(
-    proposal: FixProposal | None, evidence_ids: set[str], evidence: list[dict] | None = None
+    proposal: FixProposal | None,
+    evidence_ids: set[str],
+    evidence: list[dict] | None = None,
 ) -> list[str]:
     """Reasons a proposal cannot carry a conclusive verdict. Empty means it can."""
     if proposal is None:

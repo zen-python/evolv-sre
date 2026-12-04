@@ -46,18 +46,24 @@ def make_validate(deps: Any):
         evidence = state.get("evidence", [])
         errors = validate_rca(rca, evidence)
         # Structured questions only: a kind we can map to a tool, or it is dropped.
-        calls, dropped = questions_mod.to_calls(rca.get("open_questions") or [], evidence)
-        open_questions = [q.get("question") for q in rca.get("open_questions") or [] if q]
+        calls, dropped = questions_mod.to_calls(
+            rca.get("open_questions") or [], evidence
+        )
+        open_questions = [
+            q.get("question") for q in rca.get("open_questions") or [] if q
+        ]
         rca["dropped_questions"] = dropped
         budget = dict(state["budget"])
-        budget["steps"] = state.get("steps", 0)  # a check, not a delta: the reducer adds steps
+        budget["steps"] = state.get(
+            "steps", 0
+        )  # a check, not a delta: the reducer adds steps
         exhausted = budget_exhausted(budget)
         rca["answerable_questions"] = len(calls)
         status, reasons = fix_mod.resolve_status(
             rca,
             evidence,
             {"exhausted": bool(exhausted), "can_loop": questions_mod.may_loop(state)},
-            fix_mod._action_from_rca(rca),
+            fix_mod.proposal_from_state(state) or fix_mod._action_from_rca(rca),
         )
         rca["status"] = status
         rca["status_reasons"] = reasons

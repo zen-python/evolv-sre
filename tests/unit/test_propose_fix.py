@@ -1,0 +1,263 @@
+"""propose_fix: code-applied patches, guardrails, ownership, staleness, status."""
+
+import pytest
+
+from evolv.graph.fix import FixProposal, ObjRef, resolve_status
+from evolv.graph.nodes.propose import apply_patch, guardrails, live_path, render_diff
+from evolv.graph.patchable import PATCHABLE, path_allowed
+
+DEPLOY = {
+    "apiVersion": "apps/v1",
+    "kind": "Deployment",
+    "metadata": {"name": "hog", "namespace": "default", "resourceVersion": "48213"},
+    "spec": {
+        "template": {
+            "spec": {
+                "containers": [
+                    {"name": "hog", "resources": {"limits": {"memory": "32Mi"}}}
+                ]
+            }
+        }
+    },
+}
+PATCH = [
+    {
+        "op": "replace",
+        "path": "/spec/template/spec/containers/0/resources/limits/memory",
+        "value": "128Mi",
+    }
+]
+
+
+@pytest.mark.parametrize(
+    "cls", ["crash_oom", "image_pull", "network_selector", "probe"]
+)
+def test_the_live_path_names_the_object(cls):
+    ref = ObjRef(
+        kind={
+            "crash_oom": "Deployment",
+            "image_pull": "Deployment",
+            "network_selector": "Service",
+            "probe": "Deployment",
+        }[cls],
+        name="hog",
+        namespace="default",
+    )
+    path = live_path(ref)
+    assert path.startswith("/") and "hog" in path and "namespaces/default" in path
+
+
+def test_a_patch_applies_to_the_live_copy_and_the_diff_is_code_generated():
+    after, why = apply_patch(DEPLOY, PATCH)
+    assert after is not None, why
+    assert (
+        after["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"][
+            "memory"
+        ]
+        == "128Mi"
+    )
+    diff = render_diff(DEPLOY, after)
+    assert "-            memory: 32Mi" in diff and "+            memory: 128Mi" in diff
+    assert (
+        DEPLOY["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"][
+            "memory"
+        ]
+        == "32Mi"
+    ), "the live copy is never mutated"
+
+
+def test_a_patch_that_does_not_apply_is_refused():
+    after, why = apply_patch(
+        DEPLOY, [{"op": "replace", "path": "/spec/nope", "value": 1}]
+    )
+    assert after is None and "does not apply" in why
+
+
+def test_a_path_outside_the_class_allowlist_is_refused():
+    errors = guardrails(
+        "crash_oom",
+        [
+            {
+                "op": "replace",
+                "path": "/spec/template/spec/containers/0/image",
+                "value": "x",
+            }
+        ],
+    )
+    assert errors and "may not touch" in errors[0]
+
+
+def test_a_redacted_placeholder_is_refused():
+    errors = guardrails(
+        "crash_oom",
+        [
+            {
+                "op": "replace",
+                "path": "/spec/template/spec/containers/0/resources",
+                "value": "REDACTED",
+            }
+        ],
+    )
+    assert errors and "redacted" in errors[0]
+
+
+def test_a_patch_over_the_cap_is_refused():
+    ops = [
+        {
+            "op": "replace",
+            "path": f"/spec/template/spec/containers/{i}/resources",
+            "value": {},
+        }
+        for i in range(13)
+    ]
+    assert any("cap" in e for e in guardrails("crash_oom", ops))
+
+
+def test_metadata_outside_the_class_allowlist_is_refused():
+    assert not path_allowed("crash_oom", "/metadata/annotations/owner")
+    assert path_allowed("rollout_stuck", "/spec/template/metadata/labels/restartedAt")
+
+
+def test_every_patchable_class_names_paths():
+    assert PATCHABLE and all(PATCHABLE.values())
+
+
+# ---- status integration ----------------------------------------------------
+
+EVIDENCE = [
+    {
+        "id": "E1",
+        "source": "A0:live_object",
+        "tool_call_id": "t",
+        "excerpt": "x",
+        "subjects": [{"kind": "Deployment", "name": "hog"}],
+    }
+]
+
+
+def _rca() -> dict:
+    return {
+        "status": "conclusive",
+        "root_cause": {"cls": "crash_oom", "resource": "deploy/hog"},
+        "evidence_ids": ["E1"],
+    }
+
+
+def _patch_fix() -> FixProposal:
+    return FixProposal(
+        kind="patch",
+        cls="crash_oom",
+        target=ObjRef(
+            kind="Deployment", name="hog", namespace="default", resource_version="48213"
+        ),
+        patch_type="json_patch",
+        patch=PATCH,
+        derivation="peak 31Mi at kill, 4x headroom [E1]",
+        evidence_ids=["E1"],
+        verify=["kubectl patch ... --dry-run=server"],
+    )
+
+
+def test_a_validated_patch_lifts_the_no_fix_cap():
+    status, reasons = resolve_status(_rca(), EVIDENCE, {}, _patch_fix())
+    assert status == "conclusive" and reasons == []
+
+
+def test_without_a_fix_the_run_stays_likely():
+    status, reasons = resolve_status(_rca(), EVIDENCE, {}, None)
+    assert status == "likely" and "no_validated_fix" in reasons
+
+
+def test_a_patch_without_a_live_version_stays_likely():
+    bad = _patch_fix().model_copy(
+        update={"target": ObjRef(kind="Deployment", name="hog")}
+    )
+    status, reasons = resolve_status(_rca(), EVIDENCE, {}, bad)
+    assert status == "likely" and "proposal_invalid" in reasons
+
+
+# ---- ownership, numerics, staleness ----------------------------------------
+
+
+def test_helm_ownership_is_named_with_its_release():
+    from evolv.graph.ownership import detect
+
+    obj = {
+        "metadata": {
+            "labels": {"app.kubernetes.io/managed-by": "Helm"},
+            "annotations": {"meta.helm.sh/release-name": "api"},
+        }
+    }
+    out = detect(obj)
+    assert out["managed_by"] == "helm" and "api" in out["banner"]
+    assert "reverted" in out["banner"]
+
+
+def test_argocd_ownership_is_named():
+    from evolv.graph.ownership import detect
+
+    obj = {
+        "metadata": {
+            "annotations": {
+                "argocd.argoproj.io/tracking-id": "web:apps/Deployment:default/web"
+            }
+        }
+    }
+    assert detect(obj)["managed_by"] == "argocd"
+
+
+def test_an_unmanaged_object_has_no_banner():
+    from evolv.graph.ownership import detect
+
+    assert detect({"metadata": {}}) == {"managed_by": None, "banner": None}
+
+
+def test_a_value_over_the_limitrange_maximum_is_caught():
+    from evolv.graph.numeric import limit_range_errors
+
+    limits = [{"spec": {"limits": [{"type": "Container", "max": {"memory": "64Mi"}}]}}]
+    errors = limit_range_errors("memory", "128Mi", limits)
+    assert errors and "exceeds the LimitRange" in errors[0]
+    assert limit_range_errors("memory", "32Mi", limits) == []
+
+
+def test_a_value_over_the_quota_hard_limit_is_caught():
+    from evolv.graph.numeric import quota_errors
+
+    quotas = [{"spec": {"hard": {"requests.memory": "1Gi"}}}]
+    assert quota_errors("requests.memory", "2Gi", quotas)
+    assert quota_errors("requests.memory", "512Mi", quotas) == []
+
+
+def test_a_stale_proposal_is_marked():
+    from evolv.graph.nodes.propose import staleness
+
+    fix = {"target": {"resource_version": "48213"}}
+    live = {"metadata": {"resourceVersion": "48300"}}
+    assert "changed since" in staleness(fix, live)
+    assert fix["stale"] is True
+    assert staleness({"target": {"resource_version": "48300"}}, live) == ""
+
+
+def test_the_broker_has_no_non_get_path(tmp_path):
+    """The agent never executes a fix: the broker refuses every verb but GET."""
+    import asyncio
+
+    from evolv.broker.server import Broker, BrokerConfig
+    from evolv.security.audit import AuditLog
+
+    audit = AuditLog(tmp_path / "a.jsonl")
+    broker = Broker(
+        BrokerConfig(server="https://example.invalid"), None, audit, run_id="r"
+    )
+    for verb in ("POST", "PUT", "PATCH", "DELETE"):
+        status, _h, _b = asyncio.run(
+            broker.handle(
+                verb,
+                "/api/v1/namespaces/default/deployments/hog",
+                {"x-capability": broker.cfg.capability},
+                b"{}",
+                None,
+            )
+        )
+        assert status == 405, verb

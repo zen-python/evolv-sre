@@ -57,6 +57,9 @@ def render(
         "",
         "## Proposed fix (not applied)",
         "",
+        *(render_fix(rca.get("fix") or {})),
+        "",
+        "" "",
         fix.get("description", ""),
         "",
     ]
@@ -71,7 +74,12 @@ def render(
         "",
     ]
     lines += ["## Rollback", "", rca.get("rollback_note") or TODO, ""]
-    lines += ["## Action items", "", *[f"- [ ] {s}" for s in (rca.get("follow_ups") or [TODO])], ""]
+    lines += [
+        "## Action items",
+        "",
+        *[f"- [ ] {s}" for s in (rca.get("follow_ups") or [TODO])],
+        "",
+    ]
     cost = rca.get("cost") or {}
     lines += [
         "## Cost",
@@ -81,3 +89,27 @@ def render(
         "",
     ]
     return "\n".join(lines)
+
+
+def render_fix(fix: dict) -> list[str]:
+    """The fix block: banner, derivation, diff, commands. Text only (UI is UX-4)."""
+    if not fix:
+        return ["none: no validated proposal"]
+    out: list[str] = []
+    if fix.get("banner"):
+        out.append(f"> {fix['banner']}")
+    if fix.get("stale"):
+        out.append(
+            "> stale: the object changed since this was proposed; re-read before applying"
+        )
+    if fix.get("derivation"):
+        out.append(f"Derivation: {fix['derivation']}")
+    if fix.get("diff"):
+        out += ["```diff", fix["diff"].rstrip(), "```"]
+    for label, key in (("Verify", "verify"), ("Rollback", "rollback")):
+        if fix.get(key):
+            out.append(f"{label}:")
+            out += [f"    {cmd}" for cmd in fix[key]]
+    if fix.get("numeric_errors"):
+        out += [f"> numeric check failed: {e}" for e in fix["numeric_errors"]]
+    return out

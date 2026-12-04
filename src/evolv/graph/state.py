@@ -59,7 +59,9 @@ class Hypothesis(BaseModel):
 
 
 class RootCause(BaseModel):
-    cls: str = Field(description="failure class, e.g. image_pull, crash_oom, scheduling")
+    cls: str = Field(
+        description="failure class, e.g. image_pull, crash_oom, scheduling"
+    )
     resource: str
     detail: str
 
@@ -78,7 +80,6 @@ class RCA(BaseModel):
         default="low", description="computed level, never a model-stated number"
     )
 
-
     @field_validator("confidence", mode="before")
     @classmethod
     def _legacy_float_confidence(cls, value: Any, info: ValidationInfo) -> Any:
@@ -96,6 +97,7 @@ class RCA(BaseModel):
                 info.data["legacy_confidence"] = True
             return "medium" if value >= 0.4 else "low"
         return value
+
     evidence_ids: list[str]
     ruled_out: list[str] = Field(default_factory=list)
     blast_radius: str = ""
@@ -170,6 +172,8 @@ class AgentState(TypedDict, total=False):
     promotion_gates: dict | None
     review_decision: dict | None
     rca: dict | None
+    fix: dict | None
+    fix_errors: list[str]
     budget: Annotated[Budget, merge_budget]
     repair_attempts: int
     validation_errors: list[str]
