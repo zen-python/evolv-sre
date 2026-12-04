@@ -82,18 +82,18 @@ def validate_rca(rca: dict, evidence: list[dict]) -> list[str]:
     target = rca.get("target_ref") or parse_target(
         rc.get("resource") or "", (rc.get("namespace") or "")
     )
-    # Only judge subjects when the wrapper recorded them: an evidence item with none
-    # predates subject refs (or came from a tool that names no object), and the
-    # excerpt check below still applies to it.
-    if (
-        rc.get("cls") != "healthy"
-        and cited
-        and subjects
-        and not supports(subjects, target, rc.get("resource") or "")
-    ):
-        errors.append(
-            f"cited evidence subject is not {rc.get('resource')} or its owner chain: {subjects[:4]}"
-        )
+    # Fail closed: a citation whose evidence names no object cannot be checked against
+    # the target, so it is a rejection, not a weaker verdict. A tool that forgets to
+    # record subjects must break the gate loudly rather than pass quietly.
+    if rc.get("cls") != "healthy" and cited:
+        unscoped = [e["id"] for e in cited_ev if not e.get("subjects")]
+        if unscoped:
+            errors.append(f"cited evidence has no subject_refs: {unscoped}")
+        elif not supports(subjects, target, rc.get("resource") or ""):
+            errors.append(
+                f"cited evidence subject is not {rc.get('resource')} or its owner chain: "
+                f"{subjects[:4]}"
+            )
     # Support check: the cited excerpts must mention the resource or the class.
     resource = (rc.get("resource") or "").split("/")[-1]
     excerpts = " ".join(e["excerpt"] for e in evidence if e["id"] in cited).lower()

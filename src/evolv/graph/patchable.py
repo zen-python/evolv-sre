@@ -14,7 +14,11 @@ from __future__ import annotations
 import json
 import re
 
+from evolv.security.redact import SENSITIVE_NAME as _SECRETISH  # one list, never two
+
 MAX_PATCH_OPS = 12
+# A rejected proposal gets at most this many corrections before falling back.
+MAX_FIX_RETRIES = 2
 
 # Class -> path prefixes, relative to the object. `*` matches one path segment (a
 # container index). Resolved per kind by `prefixes_for`.
@@ -77,6 +81,19 @@ PATCHABLE: dict[str, tuple[str, ...]] = {
 # Classes whose default proposal is an operator action rather than a patch.
 OPERATOR_FIRST: dict[str, str] = {
     "rollout_stuck": "restart_controller",  # the command is `kubectl rollout undo`
+}
+
+# When a patch is refused, what an operator would do instead.
+OPERATOR_FALLBACK: dict[str, str] = {
+    "image_pull": "rotate_credential",
+    "crash_exit": "escalate_owner",
+    "config_missing_reference": "fix_upstream_source",
+    "scheduling_pvc": "provision_storage",
+    "network_policy": "fix_upstream_source",
+    "ingress_backend": "fix_upstream_source",
+    "quota": "adjust_quota",
+    "limits_rejected": "adjust_quota",
+    "scheduling_resources": "add_node_capacity",
 }
 
 # Classes whose fix changes policy someone else owns: always high risk, approver needed.
@@ -242,9 +259,6 @@ def image_repo(image: str) -> str:
     if ":" in last:
         last = last.split(":", 1)[0]
     return f"{head}/{last}" if head else last
-
-
-_SECRETISH = re.compile(r"(?i)(secret|token|password|passwd|key|credential|apikey|api_key)")
 
 
 def _env_reasons(path: str, value: object, before: object) -> list[str]:

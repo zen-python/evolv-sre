@@ -11,7 +11,10 @@ import math
 import re
 from typing import Any
 
-SENSITIVE_NAME = re.compile(r"password|passwd|token|secret|key|credential|dsn|api[_-]?key", re.I)
+# One list, shared with the patch env guard: two lists would drift apart.
+SENSITIVE_NAME = re.compile(
+    r"password|passwd|token|secret|key|credential|dsn|private|cert|auth|api[_-]?key", re.I
+)
 DROP_ANNOTATIONS = {"kubectl.kubernetes.io/last-applied-configuration"}
 DROP_FIELDS = {"managedFields"}
 CONTAINER_LISTS = {"containers", "initContainers", "ephemeralContainers"}

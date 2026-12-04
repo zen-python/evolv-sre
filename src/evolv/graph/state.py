@@ -172,6 +172,8 @@ class AgentState(TypedDict, total=False):
     rca: dict | None
     fix: dict | None
     fix_errors: list[str]
+    fix_rejections: list[str]
+    fix_retries: int
     budget: Annotated[Budget, merge_budget]
     repair_attempts: int
     validation_errors: list[str]

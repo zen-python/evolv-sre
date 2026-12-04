@@ -11,11 +11,13 @@ import difflib
 import json
 from typing import Any
 
-from evolv.graph import numeric, ownership
+from evolv.graph import numeric, ownership, rejections
 from evolv.graph.evidence import evidence_id, truncate
 from evolv.graph.fix import FixProposal, ObjRef, validate_proposal
 from evolv.graph.patchable import (
+    MAX_FIX_RETRIES,
     MAX_PATCH_OPS,
+    OPERATOR_FALLBACK,
     OPERATOR_FIRST,
     denied_value,
     path_allowed,
@@ -121,7 +123,9 @@ def apply_patch(before: dict, patch: list[dict]) -> tuple[dict | None, str]:
     return after, ""
 
 
-def guardrails(cls: str, patch: Any, kind: str = "Deployment") -> list[str]:
+def guardrails(
+    cls: str, patch: Any, kind: str = "Deployment", live: dict | None = None
+) -> list[str]:
     """Reasons a patch is refused before it is even applied."""
     if not isinstance(patch, list) or not patch:
         return ["a patch is a non-empty list of operations"]
@@ -139,7 +143,11 @@ def guardrails(cls: str, patch: Any, kind: str = "Deployment") -> list[str]:
         value = json.dumps(op.get("value", ""))
         if "REDACTED" in value or "***" in value:
             errors.append(f"patch touches a redacted placeholder at {path}")
-        errors += denied_value(path, op.get("value"))
+        try:
+            before = jsonpointer_get(live, path) if live else None
+        except (KeyError, IndexError, ValueError):
+            before = None
+        errors += denied_value(path, op.get("value"), before)
     return errors
 
 
@@ -282,19 +290,16 @@ def make_propose(deps: Any):
             "sha": evidence_id("live", live),
             "subjects": subjects,
         }
-        proposal = await deps.llm_json(
-            PROPOSE_PROMPT.format(
-                cls=cls,
-                resource=rc.get("resource"),
-                detail=rc.get("detail"),
-                evidence=truncate(str(state.get("evidence")), 4000),
-                rv=(live.get("metadata") or {}).get("resourceVersion", ""),
-                live=truncate(json.dumps(live)[:6000], 6000),
-                actions=sorted(_action_from_rca.__globals__["OPERATOR_ACTIONS"]),
-            ),
-            state,
-            key="fix",
+        base_prompt = PROPOSE_PROMPT.format(
+            cls=cls,
+            resource=rc.get("resource"),
+            detail=rc.get("detail"),
+            evidence=truncate(str(state.get("evidence")), 4000),
+            rv=(live.get("metadata") or {}).get("resourceVersion", ""),
+            live=truncate(json.dumps(live)[:6000], 6000),
+            actions=sorted(_action_from_rca.__globals__["OPERATOR_ACTIONS"]),
         )
+        proposal = await deps.llm_json(base_prompt, state, key="fix")
         if cls in OPERATOR_FIRST and proposal.get("kind") == "patch":
             # A restart is not a fix for a stuck rollout: propose the undo instead.
             proposal = {
@@ -305,7 +310,7 @@ def make_propose(deps: Any):
                 "evidence_ids": proposal.get("evidence_ids") or [],
             }
         errors = (
-            guardrails(cls, proposal.get("patch"), ref.kind)
+            guardrails(cls, proposal.get("patch"), ref.kind, live)
             if proposal.get("kind") == "patch"
             else []
         )
@@ -313,6 +318,30 @@ def make_propose(deps: Any):
             from_cluster = from_cluster_text(cls, proposal.get("patch") or [], state)
             if from_cluster:
                 errors = from_cluster
+        # Ask again with the reason, at most MAX_FIX_RETRIES times. Each retry is a
+        # model round trip, so the meter and the budget count it like any other.
+        # A resumed node must continue, not repeat: the count and the history it has
+        # already spent come from state, so a crash costs at most one round trip.
+        retries = int(state.get("fix_retries", 0) or 0)
+        history = list(state.get("fix_rejections") or [])
+        while errors and retries < MAX_FIX_RETRIES and proposal.get("kind") == "patch":
+            retries += 1
+            correction = await deps.llm_json(
+                base_prompt + "\n\n" + rejections.feedback(rejections.as_rejections(errors)),
+                state,
+                key="fix",
+            )
+            if correction.get("kind") != "patch":
+                proposal = correction
+                errors = []
+                break
+            proposal = correction
+            errors = guardrails(cls, proposal.get("patch"), ref.kind, live)
+            if not errors:
+                errors = from_cluster_text(cls, proposal.get("patch") or [], state)
+            history += [str(r) for r in rejections.as_rejections(errors)]
+            state["fix_retries"] = retries
+            state["fix_rejections"] = history
         fix: dict | None = None
         if not errors and proposal.get("kind") == "patch":
             rv = (live.get("metadata") or {}).get("resourceVersion", "")
@@ -325,7 +354,12 @@ def make_propose(deps: Any):
                 proposal["verify"] = [kubectl_patch(ref, proposal["patch"])]
                 proposal["rollback"] = [kubectl_rollout("undo", ref)]
                 owner = ownership.detect(live)
-                numeric = numeric_errors(cls, proposal.get("patch") or [], state)
+                numeric_found = numeric_errors(cls, proposal.get("patch") or [], state)
+                denied = tuple(getattr(getattr(deps, "policy", None), "namespaces_deny", ()) or ())
+                headroom, read_ok = await _headroom(deps, denied)
+                numeric_found += numeric.headroom_errors_for(
+                    cls, proposal.get("patch") or [], headroom
+                )
                 fix = {
                     **proposal,
                     "target": {
@@ -335,13 +369,35 @@ def make_propose(deps: Any):
                     "cls": cls,
                     "managed_by": owner["managed_by"],
                     "banner": owner["banner"],
-                    "numeric_errors": numeric,
+                    "numeric_errors": numeric_found,
                     **_risk(cls, proposal.get("patch") or [], live),
                     "drift_protection": "path values verified; resourceVersion unverified",
-                    "unchecked": ["node_allocatable"],
+                    # Only claim the allocatable read failed when it did.
+                    "unchecked": [] if read_ok else ["node_allocatable"],
                 }
         elif proposal.get("kind") == "operator_action":
             fix = {**proposal, "cls": cls, "target": ref.__dict__}
+        elif errors and proposal.get("kind") == "patch":
+            # The patch was refused for a reason a human can act on: hand it over as
+            # an operator action rather than leaving the operator with no fix at all.
+            fix = {
+                "kind": "operator_action",
+                "operator_action": OPERATOR_FALLBACK.get(cls, "escalate_owner"),
+                "operator_steps": [
+                    f"apply the change by hand: {'; '.join(errors[:2])}",
+                    f"verify with: {kubectl_rollout('status', ref)}",
+                ],
+                "derivation": proposal.get("derivation") or "refused patch, see the reason",
+                "evidence_ids": list(proposal.get("evidence_ids") or []),
+                "cls": cls,
+                "target": ref.__dict__,
+                "refused_patch": {"patch": proposal.get("patch"), "errors": errors},
+                "fix_refused_by_guardrail": any(
+                    r.code in rejections.SECURITY_CODES for r in rejections.as_rejections(errors)
+                ),
+                "risk": "high",
+                "risk_note": "a refused patch: the change is the operator's to make",
+            }
         if fix is not None:
             # A fix rests on the live read above all: a proposal that cites nothing
             # from it is resting on a snapshot that may be stale.
@@ -357,10 +413,16 @@ def make_propose(deps: Any):
             )
             if errs:
                 fix["errors"] = errs
+            if fix.get("fix_refused_by_guardrail"):
+                # A security refusal is a verdict about the proposal, not the run.
+                fix["risk"] = "high"
+                rca["fix_refused_by_guardrail"] = True
         return {
             "evidence": [live_ev],
             "fix": fix,
             "fix_errors": errors,
+            "fix_rejections": history or [str(r) for r in rejections.as_rejections(errors)],
+            "fix_retries": retries,
             "steps": 1,
         }
 
@@ -411,3 +473,26 @@ def _risk(cls: str, patch: list[dict], live: dict) -> dict:
 
 
 _RISK_RANK = {"low": 0, "medium": 1, "high": 2}
+
+
+async def _headroom(deps: Any, namespaces_deny: tuple[str, ...] = ()) -> tuple[dict, bool]:
+    """Free capacity per node, and whether the read succeeded.
+
+    The pod read is cluster-wide, so only what is computed survives: a node name and a
+    number. Pod details from other namespaces never enter the result, and pods in a
+    denied namespace are not counted at all.
+    """
+    try:
+        nodes = await deps.fetch("/api/v1/nodes")
+        pods = await deps.fetch("/api/v1/pods")
+    except Exception:  # a failed read is recorded, not raised: the fix still stands
+        return {}, False
+    items = [
+        {
+            "spec": p.get("spec") or {},
+            "status": {"phase": (p.get("status") or {}).get("phase")},
+        }
+        for p in (pods or {}).get("items") or []
+        if ((p.get("metadata") or {}).get("namespace") or "") not in namespaces_deny
+    ]
+    return numeric.node_headroom((nodes or {}).get("items") or [], items), True

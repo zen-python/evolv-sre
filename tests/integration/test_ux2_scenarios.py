@@ -77,6 +77,17 @@ class _Cluster(FakeRuntime):
 
     async def fetch(self, path):
         segments = [s for s in path.split("/") if s]
+        if path == "/api/v1/nodes":
+            return {
+                "items": [
+                    {
+                        "metadata": {"name": "n1"},
+                        "status": {"allocatable": {"memory": "4Gi", "cpu": "2"}},
+                    }
+                ]
+            }
+        if path == "/api/v1/pods":
+            return {"items": []}
         if self.owner and segments and segments[-1] == self.owner["name"]:
             return self.obj
         if self.owner and (segments[-1:] == ["pods"] or segments[-1:] == ["pods_list"]):

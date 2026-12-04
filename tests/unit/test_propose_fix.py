@@ -469,3 +469,281 @@ def test_a_non_quantity_path_is_not_a_quantity_change():
     from evolv.graph.patchable import quantity_direction
 
     assert quantity_direction("/spec/template/spec/containers/0/image", "a", "b") == ""
+
+
+# ---- node allocatable ------------------------------------------------------
+
+NODES = [{"metadata": {"name": "n1"}, "status": {"allocatable": {"memory": "4Gi", "cpu": "2"}}}]
+PODS = [
+    {"spec": {"nodeName": "n1", "containers": [{"resources": {"requests": {"memory": "3Gi"}}}]}}
+]
+
+
+def test_headroom_is_allocatable_minus_placed_requests():
+    from evolv.graph.numeric import node_headroom
+
+    assert node_headroom(NODES, PODS)["n1"]["memory"] == pytest.approx(1024**3)
+
+
+def test_a_value_over_headroom_is_caught():
+    from evolv.graph.numeric import headroom_errors, node_headroom
+
+    headroom = node_headroom(NODES, PODS)
+    assert headroom_errors("memory", "2Gi", headroom), "2Gi does not fit in 1Gi of free memory"
+    assert headroom_errors("memory", "512Mi", headroom) == []
+
+
+def test_a_value_exactly_equal_to_headroom_fits():
+    from evolv.graph.numeric import headroom_errors, node_headroom
+
+    headroom = node_headroom(NODES, PODS)
+    assert headroom_errors("memory", "1024Mi", headroom) == []
+
+
+def test_pods_without_a_node_consume_nothing():
+    from evolv.graph.numeric import node_headroom
+
+    pending = [{"spec": {"containers": [{"resources": {"requests": {"memory": "4Gi"}}}]}}]
+    assert node_headroom(NODES, pending)["n1"]["memory"] == pytest.approx(4 * 1024**3)
+
+
+async def test_a_failed_allocatable_read_keeps_unchecked(tmp_path):
+    """If the read fails the proposal says so, and does not pretend to have checked."""
+    from evolv.graph.nodes.propose import _headroom
+
+    class _Broken:
+        async def fetch(self, path):
+            raise RuntimeError("nodes unavailable")
+
+    headroom, ok = await _headroom(_Broken())
+    assert headroom == {} and ok is False
+
+
+def test_a_refused_patch_falls_back_to_an_operator_action():
+    """A guardrail refusal must still leave the operator something to do."""
+    from evolv.graph.patchable import OPERATOR_FALLBACK
+
+    assert OPERATOR_FALLBACK["image_pull"] == "rotate_credential"
+    assert OPERATOR_FALLBACK["quota"] == "adjust_quota"
+
+
+def test_the_env_guard_and_redaction_share_one_pattern_list():
+    from evolv.graph import patchable
+    from evolv.security import redact
+
+    assert patchable._SECRETISH is redact.SENSITIVE_NAME
+    for name in ("DSN_URL", "PRIVATE_KEY", "CLIENT_CERT", "AUTH_TOKEN"):
+        assert patchable.denied_value(
+            "/spec/template/spec/containers/0/env", {"name": name, "value": "x"}, []
+        )
+
+
+# ---- retry on rejection ----------------------------------------------------
+
+BAD_PATCH = {
+    "kind": "patch",
+    "patch_type": "json_patch",
+    "patch": [
+        {
+            "op": "replace",
+            "path": "/spec/template/spec/containers/0/image",
+            "value": "other.io/app/api:1",
+        }
+    ],
+    "derivation": "d",
+    "evidence_ids": ["E1"],
+}
+GOOD_PATCH = {
+    "kind": "patch",
+    "patch_type": "json_patch",
+    "patch": [
+        {
+            "op": "replace",
+            "path": "/spec/template/spec/containers/0/resources/limits/memory",
+            "value": "128Mi",
+        }
+    ],
+    "derivation": "peak 31Mi [E1]",
+    "evidence_ids": ["E1"],
+}
+
+
+def test_rejection_codes_name_the_rule_and_the_fix():
+    from evolv.graph.rejections import as_rejections, feedback
+
+    rs = as_rejections(["an image fix keeps the registry and repository; only the tag"])
+    assert rs[0].code == "repo_change_denied"
+    assert "keep the registry and repository" in feedback(rs)
+
+
+async def test_a_rejected_patch_is_corrected_once(tmp_path):
+    from evolv.graph.builder import build_graph
+    from tests.conftest import FakeLLM
+    from tests.integration.test_ux2_scenarios import DEPLOY, _Cluster, _plan, _rca
+
+    llm = FakeLLM(
+        {
+            "Symptom: pods failing": [_plan()] * 4,
+            "Return JSON only, matching this schema": [
+                _rca("crash_oom", "pods/hog-6f9c-abcde", "hog is crash_oom")
+            ],
+            "Root cause:": [BAD_PATCH, GOOD_PATCH],
+            "": [_rca("crash_oom", "pods/hog-6f9c-abcde", "hog is crash_oom")] * 6,
+        }
+    )
+    deps = _Cluster(tmp_path, llm, DEPLOY)
+    deps.owner = {"kind": "Deployment", "name": "hog", "namespace": "default"}
+    graph = build_graph(deps, checkpointer=deps.checkpointer)
+    out = await graph.ainvoke(
+        {"context": "minikube", "namespace": "default", "symptom": "pods failing"},
+        {"configurable": {"thread_id": "t:retry"}},
+        durability="sync",
+    )
+    fix = out.get("fix") or {}
+    assert fix.get("diff"), "the corrected patch must render a diff"
+    assert any("limits/memory" in op.get("path", "") for op in fix.get("patch") or [])
+
+
+async def test_exhausted_retries_end_with_a_named_code(tmp_path):
+    from evolv.graph.builder import build_graph
+    from tests.conftest import FakeLLM
+    from tests.integration.test_ux2_scenarios import DEPLOY, _Cluster, _plan, _rca
+
+    llm = FakeLLM(
+        {
+            "Symptom: pods failing": [_plan()] * 4,
+            "Return JSON only, matching this schema": [
+                _rca("crash_oom", "pods/hog-6f9c-abcde", "hog is crash_oom")
+            ],
+            "Root cause:": [BAD_PATCH] * 3,
+            "": [_rca("crash_oom", "pods/hog-6f9c-abcde", "hog is crash_oom")] * 6,
+        }
+    )
+    deps = _Cluster(tmp_path, llm, DEPLOY)
+    deps.owner = {"kind": "Deployment", "name": "hog", "namespace": "default"}
+    graph = build_graph(deps, checkpointer=deps.checkpointer)
+    out = await graph.ainvoke(
+        {"context": "minikube", "namespace": "default", "symptom": "pods failing"},
+        {"configurable": {"thread_id": "t:exhausted"}},
+        durability="sync",
+    )
+    fix = out.get("fix") or {}
+    assert fix.get("kind") == "operator_action", fix
+    assert fix.get("refused_patch", {}).get("errors")
+    assert (out.get("rca") or {}).get("status") in ("likely", "conclusive")
+    assert any("path_not_allowed" in r for r in out.get("fix_rejections") or [])
+
+
+# ---- allocatable details ---------------------------------------------------
+
+
+def test_a_finished_pod_releases_its_requests():
+    from evolv.graph.numeric import node_headroom
+
+    done = [
+        {
+            "spec": {
+                "nodeName": "n1",
+                "containers": [{"resources": {"requests": {"memory": "4Gi"}}}],
+            },
+            "status": {"phase": "Succeeded"},
+        },
+        {
+            "spec": {
+                "nodeName": "n1",
+                "containers": [{"resources": {"requests": {"memory": "4Gi"}}}],
+            },
+            "status": {"phase": "Failed"},
+        },
+    ]
+    assert node_headroom(NODES, done)["n1"]["memory"] == pytest.approx(4 * 1024**3)
+
+
+def test_init_containers_count_and_missing_requests_do_not():
+    from evolv.graph.numeric import node_headroom
+
+    pods = [
+        {
+            "spec": {
+                "nodeName": "n1",
+                "initContainers": [{"resources": {"requests": {"memory": "2Gi"}}}],
+                "containers": [{"name": "app"}],
+            }
+        }
+    ]
+    assert node_headroom(NODES, pods)["n1"]["memory"] == pytest.approx(2 * 1024**3)
+
+
+async def test_a_denied_namespace_is_not_counted_and_no_pod_detail_survives():
+    """Only headroom and node names leave the read: no pod from any namespace."""
+    from evolv.graph.nodes.propose import _headroom
+
+    class _Deps:
+        async def fetch(self, path):
+            if path == "/api/v1/nodes":
+                return {"items": NODES}
+            return {
+                "items": [
+                    {
+                        "metadata": {"namespace": "kube-system", "name": "secret-pod"},
+                        "spec": {
+                            "nodeName": "n1",
+                            "containers": [{"resources": {"requests": {"memory": "3Gi"}}}],
+                        },
+                    },
+                    {
+                        "metadata": {"namespace": "default", "name": "app-pod"},
+                        "spec": {
+                            "nodeName": "n1",
+                            "containers": [{"resources": {"requests": {"memory": "1Gi"}}}],
+                        },
+                    },
+                ]
+            }
+
+    headroom, ok = await _headroom(_Deps(), ("kube-system",))
+    assert ok
+    assert list(headroom) == ["n1"], "only node names survive"
+    assert headroom["n1"]["memory"] == pytest.approx(3 * 1024**3), "denied pod not counted"
+    assert "secret-pod" not in str(headroom) and "app-pod" not in str(headroom)
+
+
+async def test_a_resumed_node_does_not_repeat_spent_retries(tmp_path, monkeypatch):
+    """State carries the retry count, so a crash mid-loop costs no repeated model calls."""
+    from evolv.graph.nodes.propose import make_propose
+    from tests.conftest import FakeLLM
+    from tests.integration.test_ux2_scenarios import DEPLOY, _Cluster
+
+    llm = FakeLLM({"Root cause:": [BAD_PATCH] * 5})
+    deps = _Cluster(tmp_path, llm, DEPLOY)
+    deps.owner = {"kind": "Deployment", "name": "hog", "namespace": "default"}
+    state = {
+        "rca": {
+            "status": "conclusive",
+            "root_cause": {
+                "cls": "image_pull",
+                "resource": "pods/hog-6f9c-abcde",
+                "detail": "bad tag",
+            },
+        },
+        "evidence": [
+            {
+                "id": "E1",
+                "source": "t",
+                "tool_call_id": "t",
+                "excerpt": "x",
+                "subjects": [{"kind": "Deployment", "name": "hog"}],
+            }
+        ],
+        "namespace": "default",
+        "steps": 3,
+        "budget": {"steps_limit": 12},
+        "fix_retries": 2,
+        "fix_rejections": ["repo_change_denied: earlier"],
+    }
+    before = len(llm.calls)
+    out = await make_propose(deps)(state)
+    assert len(llm.calls) == before + 1, "only the first proposal: the budget is spent"
+    assert out["fix_retries"] == 2
+    assert out["fix"]["kind"] == "operator_action"
+    assert "earlier" in " ".join(out["fix_rejections"])
