@@ -302,6 +302,22 @@ def live(
 
 
 @app.command()
+def live_cleanup(
+    context: str = typer.Option("agent-lab", "--context", "-c"),
+    run_id: str = typer.Option(None, "--run-id", help="only this run's namespaces"),
+) -> None:
+    """Delete namespaces a live run created, found by label."""
+    from evolv.eval.cleanup import cleanup
+
+    result = cleanup(context, run_id)
+    typer.echo(f"deleted {len(result.deleted)}: {', '.join(result.deleted) or '-'}")
+    if result.failed:
+        typer.echo(f"failed {len(result.failed)}: {', '.join(result.failed)}", err=True)
+        raise typer.Exit(EXIT_FAIL)
+    raise typer.Exit(EXIT_OK)
+
+
+@app.command()
 def bootstrap(
     context: str = typer.Option(None, "--context", "-c"),
     apply: bool = typer.Option(False, "--apply", help="apply after preflight and dry-run"),
