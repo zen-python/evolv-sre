@@ -16,6 +16,7 @@ from evolv.graph.evidence import evidence_id, truncate
 from evolv.graph.fix import FixProposal, ObjRef, validate_proposal
 from evolv.graph.patchable import (
     MAX_PATCH_OPS,
+    OPERATOR_FALLBACK,
     OPERATOR_FIRST,
     denied_value,
     path_allowed,
@@ -347,6 +348,24 @@ def make_propose(deps: Any):
                 }
         elif proposal.get("kind") == "operator_action":
             fix = {**proposal, "cls": cls, "target": ref.__dict__}
+        elif errors and proposal.get("kind") == "patch":
+            # The patch was refused for a reason a human can act on: hand it over as
+            # an operator action rather than leaving the operator with no fix at all.
+            fix = {
+                "kind": "operator_action",
+                "operator_action": OPERATOR_FALLBACK.get(cls, "escalate_owner"),
+                "operator_steps": [
+                    f"apply the change by hand: {'; '.join(errors[:2])}",
+                    f"verify with: {kubectl_rollout('status', ref)}",
+                ],
+                "derivation": proposal.get("derivation") or "refused patch, see the reason",
+                "evidence_ids": list(proposal.get("evidence_ids") or []),
+                "cls": cls,
+                "target": ref.__dict__,
+                "refused_patch": {"patch": proposal.get("patch"), "errors": errors},
+                "risk": "high",
+                "risk_note": "a refused patch: the change is the operator's to make",
+            }
         if fix is not None:
             # A fix rests on the live read above all: a proposal that cites nothing
             # from it is resting on a snapshot that may be stale.

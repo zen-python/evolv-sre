@@ -517,3 +517,22 @@ async def test_a_failed_allocatable_read_keeps_unchecked(tmp_path):
 
     headroom, ok = await _headroom(_Broken())
     assert headroom == {} and ok is False
+
+
+def test_a_refused_patch_falls_back_to_an_operator_action():
+    """A guardrail refusal must still leave the operator something to do."""
+    from evolv.graph.patchable import OPERATOR_FALLBACK
+
+    assert OPERATOR_FALLBACK["image_pull"] == "rotate_credential"
+    assert OPERATOR_FALLBACK["quota"] == "adjust_quota"
+
+
+def test_the_env_guard_and_redaction_share_one_pattern_list():
+    from evolv.graph import patchable
+    from evolv.security import redact
+
+    assert patchable._SECRETISH is redact.SENSITIVE_NAME
+    for name in ("DSN_URL", "PRIVATE_KEY", "CLIENT_CERT", "AUTH_TOKEN"):
+        assert patchable.denied_value(
+            "/spec/template/spec/containers/0/env", {"name": name, "value": "x"}, []
+        )
