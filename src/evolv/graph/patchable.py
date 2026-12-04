@@ -17,6 +17,8 @@ import re
 from evolv.security.redact import SENSITIVE_NAME as _SECRETISH  # one list, never two
 
 MAX_PATCH_OPS = 12
+# A rejected proposal gets at most this many corrections before falling back.
+MAX_FIX_RETRIES = 2
 
 # Class -> path prefixes, relative to the object. `*` matches one path segment (a
 # container index). Resolved per kind by `prefixes_for`.

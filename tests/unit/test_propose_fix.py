@@ -536,3 +536,99 @@ def test_the_env_guard_and_redaction_share_one_pattern_list():
         assert patchable.denied_value(
             "/spec/template/spec/containers/0/env", {"name": name, "value": "x"}, []
         )
+
+
+# ---- retry on rejection ----------------------------------------------------
+
+BAD_PATCH = {
+    "kind": "patch",
+    "patch_type": "json_patch",
+    "patch": [
+        {
+            "op": "replace",
+            "path": "/spec/template/spec/containers/0/image",
+            "value": "other.io/app/api:1",
+        }
+    ],
+    "derivation": "d",
+    "evidence_ids": ["E1"],
+}
+GOOD_PATCH = {
+    "kind": "patch",
+    "patch_type": "json_patch",
+    "patch": [
+        {
+            "op": "replace",
+            "path": "/spec/template/spec/containers/0/resources/limits/memory",
+            "value": "128Mi",
+        }
+    ],
+    "derivation": "peak 31Mi [E1]",
+    "evidence_ids": ["E1"],
+}
+
+
+def test_rejection_codes_name_the_rule_and_the_fix():
+    from evolv.graph.rejections import as_rejections, feedback
+
+    rs = as_rejections(["an image fix keeps the registry and repository; only the tag"])
+    assert rs[0].code == "repo_change_denied"
+    assert "-> keep the registry and repository" in feedback(rs)
+
+
+async def test_a_rejected_patch_is_corrected_once(tmp_path):
+    from evolv.graph.builder import build_graph
+    from tests.conftest import FakeLLM
+    from tests.integration.test_ux2_scenarios import DEPLOY, _Cluster, _plan, _rca
+
+    llm = FakeLLM(
+        {
+            "Symptom: pods failing": [_plan()] * 4,
+            "Return JSON only, matching this schema": [
+                _rca("crash_oom", "pods/hog-6f9c-abcde", "hog is crash_oom")
+            ],
+            "Root cause:": [BAD_PATCH, GOOD_PATCH],
+            "": [_rca("crash_oom", "pods/hog-6f9c-abcde", "hog is crash_oom")] * 6,
+        }
+    )
+    deps = _Cluster(tmp_path, llm, DEPLOY)
+    deps.owner = {"kind": "Deployment", "name": "hog", "namespace": "default"}
+    graph = build_graph(deps, checkpointer=deps.checkpointer)
+    out = await graph.ainvoke(
+        {"context": "minikube", "namespace": "default", "symptom": "pods failing"},
+        {"configurable": {"thread_id": "t:retry"}},
+        durability="sync",
+    )
+    fix = out.get("fix") or {}
+    assert fix.get("diff"), "the corrected patch must render a diff"
+    assert any("limits/memory" in op.get("path", "") for op in fix.get("patch") or [])
+
+
+async def test_exhausted_retries_end_with_a_named_code(tmp_path):
+    from evolv.graph.builder import build_graph
+    from tests.conftest import FakeLLM
+    from tests.integration.test_ux2_scenarios import DEPLOY, _Cluster, _plan, _rca
+
+    llm = FakeLLM(
+        {
+            "Symptom: pods failing": [_plan()] * 4,
+            "Return JSON only, matching this schema": [
+                _rca("crash_oom", "pods/hog-6f9c-abcde", "hog is crash_oom")
+            ],
+            "Root cause:": [BAD_PATCH] * 3,
+            "": [_rca("crash_oom", "pods/hog-6f9c-abcde", "hog is crash_oom")] * 6,
+        }
+    )
+    deps = _Cluster(tmp_path, llm, DEPLOY)
+    deps.owner = {"kind": "Deployment", "name": "hog", "namespace": "default"}
+    graph = build_graph(deps, checkpointer=deps.checkpointer)
+    out = await graph.ainvoke(
+        {"context": "minikube", "namespace": "default", "symptom": "pods failing"},
+        {"configurable": {"thread_id": "t:exhausted"}},
+        durability="sync",
+    )
+    fix = out.get("fix") or {}
+    assert fix.get("kind") == "operator_action", fix
+    assert fix.get("refused_patch", {}).get("errors")
+    assert (out.get("rca") or {}).get("status") in ("likely", "conclusive")
+    assert any("path_not_allowed" in r for r in out.get("fix_rejections") or [])
