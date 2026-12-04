@@ -400,3 +400,72 @@ def test_test_ops_do_not_count_toward_the_cap():
     tests = [{"op": "test", "path": f"/spec/x{i}", "value": 1} for i in range(12)]
     assert guardrails("crash_oom", tests + changes) == []
     assert guardrails("crash_oom", [*changes, changes[0]]), "thirteen changes still hits the cap"
+
+
+# ---- quantity parsing fails toward risk ------------------------------------
+
+MEM = "/spec/template/spec/containers/0/resources/limits/memory"
+CPU = "/spec/template/spec/containers/0/resources/requests/cpu"
+
+
+@pytest.mark.parametrize(
+    "before, after, want",
+    [
+        ("32Mi", "128Mi", "increase"),
+        ("128Mi", "32Mi", "decrease"),
+        ("1Gi", "1024Mi", ""),
+        ("1M", "2Mi", "increase"),  # decimal and binary units are different quantities
+        ("1.5Gi", "2Gi", "increase"),
+        ("garbage", "2Gi", "unknown"),
+        (None, "2Gi", "unknown"),
+    ],
+)
+def test_memory_direction(before, after, want):
+    from evolv.graph.patchable import quantity_direction
+
+    assert quantity_direction(MEM, before, after) == want
+
+
+@pytest.mark.parametrize(
+    "before, after, want",
+    [("500m", "0.5", ""), ("500m", "1", "increase"), ("1", "500m", "decrease")],
+)
+def test_cpu_direction(before, after, want):
+    from evolv.graph.patchable import quantity_direction
+
+    assert quantity_direction(CPU, before, after) == want
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/spec/template/spec/containers/0/resources/requests/ephemeral-storage",
+        "/spec/template/spec/containers/0/resources/limits/hugepages-2Mi",
+    ],
+)
+def test_unmodelled_resources_are_compared_not_ignored(path):
+    from evolv.graph.patchable import quantity_direction
+
+    assert quantity_direction(path, "1Gi", "2Gi") == "increase"
+    assert quantity_direction(path, "1Gi", "nonsense") == "unknown"
+
+
+def test_an_unknown_change_is_at_least_medium_risk():
+    from evolv.graph.patchable import risk_for
+
+    risk, note = risk_for("crash_oom", MEM, "garbage", "2Gi")
+    assert risk == "medium" and "could not be compared" in note
+
+
+def test_a_limit_decrease_is_flagged_as_a_possible_oom_but_a_request_decrease_is_not():
+    from evolv.graph.patchable import risk_for
+
+    assert "new OOM" in risk_for("crash_oom", MEM, "128Mi", "32Mi")[1]
+    requests = "/spec/template/spec/containers/0/resources/requests/memory"
+    assert "new OOM" not in risk_for("crash_oom", requests, "128Mi", "32Mi")[1]
+
+
+def test_a_non_quantity_path_is_not_a_quantity_change():
+    from evolv.graph.patchable import quantity_direction
+
+    assert quantity_direction("/spec/template/spec/containers/0/image", "a", "b") == ""

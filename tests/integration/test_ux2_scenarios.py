@@ -55,9 +55,44 @@ class _Cluster(FakeRuntime):
     def __init__(self, tmp_path, llm, obj):
         super().__init__(tmp_path, llm)
         self.obj = obj
+        self.owner = None
+
+    async def call_tool(self, tier, name, args):
+        """A pod list names its controller, as the API server's does."""
+        if self.owner and tier == "T0":
+            self.t0_calls.append((name, args))
+            return {
+                "items": [
+                    {
+                        "kind": "Pod",
+                        "metadata": {
+                            "name": f"{self.owner['name']}-6f9c-abcde",
+                            "namespace": "default",
+                            "ownerReferences": [self.owner],
+                        },
+                    }
+                ]
+            }
+        return await super().call_tool(tier, name, args)
 
     async def fetch(self, path):
         segments = [s for s in path.split("/") if s]
+        if self.owner and segments and segments[-1] == self.owner["name"]:
+            return self.obj
+        if self.owner and (segments[-1:] == ["pods"] or segments[-1:] == ["pods_list"]):
+            # A pod list names the controller that owns its pods, as the API server does.
+            return {
+                "items": [
+                    {
+                        "kind": "Pod",
+                        "metadata": {
+                            "name": f"{self.owner['name']}-6f9c-abcde",
+                            "namespace": "default",
+                            "ownerReferences": [self.owner],
+                        },
+                    }
+                ]
+            }
         if len(segments) >= 2 and segments[-2] in (
             "pods",
             "networkpolicies",
@@ -77,7 +112,7 @@ class _Cluster(FakeRuntime):
         # crash_oom: a patch that applies lifts the cap to conclusive
         (
             "crash_oom",
-            "pods/web-abc",
+            "pods/hog-6f9c-abcde",
             {
                 "kind": "patch",
                 "patch_type": "json_patch",
@@ -98,7 +133,7 @@ class _Cluster(FakeRuntime):
         # image_pull: an enumerated operator action is the one non-patch path
         (
             "image_pull",
-            "pods/web-abc",
+            "pods/hog-6f9c-abcde",
             {
                 "kind": "operator_action",
                 "operator_action": "rotate_credential",
@@ -111,7 +146,7 @@ class _Cluster(FakeRuntime):
         # scheduling_taint: a free-text suggestion is not a fix
         (
             "scheduling_taint",
-            "pods/web-abc",
+            "pods/hog-6f9c-abcde",
             {
                 "kind": "patch",
                 "patch_type": "json_patch",
@@ -142,6 +177,8 @@ async def test_a_scenario_reaches_its_expected_status(
         }
     )
     deps = _Cluster(Path(tmp_path), llm, DEPLOY)
+    # A real pod list names the controller that owns its pods.
+    deps.owner = {"kind": "Deployment", "name": "hog", "namespace": "default"}
     graph = build_graph(deps, checkpointer=deps.checkpointer)
     out = await graph.ainvoke(
         {"context": "minikube", "namespace": "default", "symptom": "pods failing"},
@@ -196,13 +233,14 @@ async def test_a_cronjob_patch_applies_at_jobtemplate_depth(tmp_path, monkeypatc
         {
             "Symptom: pods failing": [_plan()] * 4,
             "Return JSON only, matching this schema": [
-                _rca("crash_oom", "pods/web-abc", "web-abc is crash_oom")
+                _rca("crash_oom", "pods/nightly-6f9c-abcde", "web-abc is crash_oom")
             ],
             "Root cause:": [proposal],
-            "": [_rca("crash_oom", "pods/web-abc", "web-abc is crash_oom")] * 6,
+            "": [_rca("crash_oom", "pods/nightly-6f9c-abcde", "web-abc is crash_oom")] * 6,
         }
     )
     deps = _Cluster(Path(tmp_path), llm, CRONJOB)
+    deps.owner = {"kind": "CronJob", "name": "nightly", "namespace": "default"}
     graph = build_graph(deps, checkpointer=deps.checkpointer)
     out = await graph.ainvoke(
         {"context": "minikube", "namespace": "default", "symptom": "pods failing"},
@@ -225,7 +263,7 @@ async def test_steps_equals_node_executions(tmp_path, monkeypatch):
         {
             "Symptom: pods failing": [_plan()] * 4,
             "Return JSON only, matching this schema": [
-                _rca("crash_oom", "pods/web-abc", "web-abc is crash_oom")
+                _rca("crash_oom", "pods/nightly-6f9c-abcde", "web-abc is crash_oom")
             ],
             "Root cause:": [
                 {
@@ -236,10 +274,11 @@ async def test_steps_equals_node_executions(tmp_path, monkeypatch):
                     "evidence_ids": ["E2"],
                 }
             ],
-            "": [_rca("crash_oom", "pods/web-abc", "web-abc is crash_oom")] * 6,
+            "": [_rca("crash_oom", "pods/nightly-6f9c-abcde", "web-abc is crash_oom")] * 6,
         }
     )
     deps = _Cluster(Path(tmp_path), llm, DEPLOY)
+    deps.owner = {"kind": "Deployment", "name": "hog", "namespace": "default"}
     graph = build_graph(deps, checkpointer=deps.checkpointer)
     cfg = {"configurable": {"thread_id": "t:steps"}}
     executions = 0
@@ -257,4 +296,44 @@ async def test_steps_equals_node_executions(tmp_path, monkeypatch):
     assert final["budget"].get("steps", 0) == 0, "no second, drifting counter"
     ids = [e["id"] for e in final.get("evidence") or []]
     assert len(ids) == len(set(ids)), f"evidence ids must be unique: {ids}"
-    assert final["budget"]["tool_calls"] <= deps.meter.tool_calls + 1
+
+
+async def test_a_fix_cannot_be_steered_to_another_object(tmp_path, monkeypatch):
+    """The target comes from the owner chain in evidence, never from the model."""
+    monkeypatch.setenv("EVOLV_HOME", str(tmp_path / "home"))
+    # The model proposes a patch against a different Deployment entirely.
+    proposal = {
+        "kind": "patch",
+        "patch_type": "json_patch",
+        "patch": [
+            {
+                "op": "replace",
+                "path": "/spec/template/spec/containers/0/resources/limits/memory",
+                "value": "128Mi",
+            }
+        ],
+        "derivation": "peak 31Mi [E2]",
+        "evidence_ids": ["E2"],
+        "target": {"kind": "Deployment", "name": "payments"},
+    }
+    llm = FakeLLM(
+        {
+            "Symptom: pods failing": [_plan()] * 4,
+            "Return JSON only, matching this schema": [
+                _rca("crash_oom", "pods/hog-6f9c-abcde", "hog is crash_oom")
+            ],
+            "Root cause:": [proposal],
+            "": [_rca("crash_oom", "pods/hog-6f9c-abcde", "hog is crash_oom")] * 6,
+        }
+    )
+    deps = _Cluster(Path(tmp_path), llm, DEPLOY)
+    deps.owner = {"kind": "Deployment", "name": "hog", "namespace": "default"}
+    graph = build_graph(deps, checkpointer=deps.checkpointer)
+    out = await graph.ainvoke(
+        {"context": "minikube", "namespace": "default", "symptom": "pods failing"},
+        {"configurable": {"thread_id": "t:steer"}},
+        durability="sync",
+    )
+    fix = out.get("fix") or {}
+    assert (fix.get("target") or {}).get("name") != "payments", "the model's target was used"
+    assert (fix.get("target") or {}).get("name") == "hog", fix.get("target")

@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import re
 
-_QUANTITY = re.compile(r"^(\d+(?:\.\d+)?)(Ki|Mi|Gi|Ti|m|k|M|G)?$")
+_QUANTITY = re.compile(r"^(\d+(?:\.\d+)?)(Ki|Mi|Gi|Ti|m|k|M|G|K|T|P|E|Pi|Ei)?$")
+# Suffixes this parser models. Anything else (a bare `1M` against a binary `Mi`, a
+# custom unit) is refused rather than silently multiplied, so risk can see it is unknown.
+_MODELED = {None, "m", "k", "K", "M", "G", "T", "P", "E", "Ki", "Mi", "Gi", "Ti", "Pi", "Ei"}
 _MULTIPLIER = {
     None: 1,
     "m": 1e-3,

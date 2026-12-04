@@ -22,7 +22,7 @@ from evolv.graph.patchable import (
     risk_for,
 )
 from evolv.graph.state import AgentState
-from evolv.graph.subjects import from_path, from_result, normalize_kind
+from evolv.graph.subjects import controller_for, from_path, from_result, normalize_kind
 
 PROPOSE_PROMPT = """\
 Root cause: {cls} on {resource}
@@ -244,10 +244,34 @@ def make_propose(deps: Any):
             name=(rc.get("resource") or "").split("/")[-1],
             namespace=state.get("namespace") or "default",
         )
+        cited = [r for e in state.get("evidence") or [] for r in (e.get("subjects") or [])]
+        chosen = controller_for(
+            {"kind": ref.kind, "name": ref.name, "namespace": ref.namespace}, cited
+        )
+        if chosen is None:
+            # No controller in evidence owns this finding: nothing to patch safely.
+            return {
+                "fix": None,
+                "fix_errors": [
+                    f"no patchable controller in evidence for {ref.kind}/{ref.name}; "
+                    "a fix must target an object the owner chain names"
+                ],
+                "steps": 1,
+            }
+        ref = ObjRef(
+            kind=chosen["kind"],
+            name=chosen["name"],
+            namespace=chosen.get("namespace") or ref.namespace,
+        )
         live = await deps.fetch(live_path(ref))
         if live.get("kind") and normalize_kind(str(live["kind"])) != ref.kind:
-            # The RCA named a Pod; the object it belongs to is what a fix targets.
-            ref = ref.model_copy(update={"kind": normalize_kind(str(live["kind"]))})
+            # The API answered with another kind: the read is not the object the
+            # owner chain named, so it is not the object a fix may touch.
+            return {
+                "fix": None,
+                "fix_errors": [f"read of {ref.kind}/{ref.name} returned {live['kind']}"],
+                "steps": 1,
+            }
         subjects = from_result(live) or [s for s in [from_path(live_path(ref))] if s]
         live_ev = {
             "id": f"E{len(state.get('evidence') or []) + 1}",

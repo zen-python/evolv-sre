@@ -56,34 +56,37 @@ def subject(kind: str, name: str, namespace: str = "", uid: str = "") -> dict:
 
 
 def from_result(result: Any) -> list[dict]:
-    """Objects an API result concerns: one, or every item of a list."""
+    """Objects an API result concerns: each item, and each item's owners.
+
+    A pod list names the controllers that own its pods; recording those owners is what
+    lets a fix target the controller instead of the pod, from evidence alone.
+    """
     if not isinstance(result, dict):
         return []
-    if "items" in result:
-        out = []
-        for item in result.get("items") or []:
-            meta = (item or {}).get("metadata") or {}
-            if meta.get("name"):
-                out.append(
-                    subject(
-                        item.get("kind", ""),
-                        meta["name"],
-                        meta.get("namespace", ""),
-                        meta.get("uid", ""),
-                    )
-                )
-        return out
-    meta = result.get("metadata") or {}
-    if meta.get("name"):
-        return [
-            subject(
-                result.get("kind", ""),
-                meta["name"],
-                meta.get("namespace", ""),
-                meta.get("uid", ""),
+    items = result.get("items") if "items" in result else [result]
+    out: list[dict] = []
+    for item in items or []:
+        meta = (item or {}).get("metadata") or {}
+        if meta.get("name"):
+            ref = subject(
+                item.get("kind", ""), meta["name"], meta.get("namespace", ""), meta.get("uid", "")
             )
-        ]
-    return []
+            if ref not in out:
+                out.append(ref)
+        for owner in meta.get("ownerReferences") or []:
+            kind = str(owner.get("kind", ""))
+            name = str(owner.get("name", ""))
+            if not (kind and name):
+                continue
+            ref = subject(
+                kind if kind in KIND_FOR_RESOURCE.values() else normalize_kind(kind),
+                name,
+                meta.get("namespace", ""),
+                owner.get("uid", ""),
+            )
+            if ref not in out:
+                out.append(ref)
+    return out
 
 
 def from_path(path: str) -> dict | None:
@@ -217,3 +220,49 @@ def supports(cited: list[dict], target: dict | None, rca_resource: str = "") -> 
         if ref.get("kind") in OWNER_CHAIN and str(ref.get("name", "")).startswith(want_name + "-"):
             return True
     return False
+
+
+# A fix never targets a Pod: its spec is mostly immutable, and a controller owns it.
+PATCHABLE_KINDS = (
+    "Deployment",
+    "StatefulSet",
+    "DaemonSet",
+    "ReplicaSet",
+    "Job",
+    "CronJob",
+    "Service",
+    "Ingress",
+    "NetworkPolicy",
+    "ResourceQuota",
+    "LimitRange",
+    "HorizontalPodAutoscaler",
+    "PodDisruptionBudget",
+    "PersistentVolumeClaim",
+)
+
+
+def controller_for(target: dict | None, cited: list[dict]) -> dict | None:
+    """The object a fix may target, derived from evidence and the owner chain only.
+
+    A Pod-rooted finding resolves to the controller whose name the Pod carries, and
+    only when the cited evidence names such a controller. Nothing here consults the
+    model: a target it invented is not in this chain and is rejected upstream.
+    """
+    if target is None:
+        return None
+    kind, name = target.get("kind"), str(target.get("name", ""))
+    if kind in PATCHABLE_KINDS:
+        return target
+    if kind == "Pod":
+        for owner in OWNER_CHAIN.get("Pod", ()):
+            if any(
+                r.get("kind") == owner and name.startswith(str(r.get("name", "")) + "-")
+                for r in cited
+            ):
+                owner_ref = next(
+                    r
+                    for r in cited
+                    if r.get("kind") == owner and name.startswith(str(r.get("name", "")) + "-")
+                )
+                return {**owner_ref, "namespace": target.get("namespace", "")}
+    return None

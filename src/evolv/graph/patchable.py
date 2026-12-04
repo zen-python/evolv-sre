@@ -185,9 +185,12 @@ def risk_for(
         note = (note + "; " if note else "") + (
             "a resource increase whose node allocatable was not checked"
         )
-    elif direction == "decrease" and str(path).endswith(
-        ("/limits", "/limits/memory", "/limits/cpu")
-    ):
+    elif direction == "unknown":
+        risk = _raise(risk, "medium")
+        note = (note + "; " if note else "") + (
+            f"the quantity at {path} could not be compared, so the change is unchecked"
+        )
+    elif direction == "decrease" and _is_limit(path):
         risk = _raise(risk, "medium")
         note = (note + "; " if note else "") + (
             "a lower limit can be a new OOM; check observed peak before applying"
@@ -200,18 +203,36 @@ def _raise(current: str, floor: str) -> str:
 
 
 def quantity_direction(path: str, before: object, after: object) -> str:
-    """increase, decrease or '' for a numeric path; unparseable values are ''."""
-    if not any(str(path).endswith(k) for k in ("memory", "cpu", "replicas")):
+    """increase, decrease, unknown or '' for a resource path.
+
+    `unknown` is the safe answer for anything this parser does not understand: an
+    unrecognised unit, a decimal, a resource it does not model (ephemeral-storage,
+    hugepages) or garbage. An unknown change is never read as "no change", because
+    silence there would let an unchecked increase pass as low risk.
+    """
+    if not _QUANTITY_PATH.search(str(path)):
         return ""
+    if before is None or after is None:
+        return "unknown"
     try:
         from evolv.graph.numeric import parse_quantity
 
         old, new = parse_quantity(before), parse_quantity(after)  # type: ignore[arg-type]
     except (TypeError, ValueError):
-        return ""
+        return "unknown"
     if new > old:
         return "increase"
     return "decrease" if new < old else ""
+
+
+# A resource path: .../resources/limits/memory, .../resources/requests/cpu, replicas.
+_QUANTITY_PATH = re.compile(
+    r"/(resources/(requests|limits)/(memory|cpu|ephemeral-storage|hugepages[^/]*)|replicas)$"
+)
+
+
+def _is_limit(path: str) -> bool:
+    return "/limits/" in str(path) or str(path).endswith("/limits")
 
 
 def image_repo(image: str) -> str:
