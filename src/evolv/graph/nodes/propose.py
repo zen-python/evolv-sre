@@ -325,7 +325,11 @@ def make_propose(deps: Any):
                 proposal["verify"] = [kubectl_patch(ref, proposal["patch"])]
                 proposal["rollback"] = [kubectl_rollout("undo", ref)]
                 owner = ownership.detect(live)
-                numeric = numeric_errors(cls, proposal.get("patch") or [], state)
+                numeric_found = numeric_errors(cls, proposal.get("patch") or [], state)
+                headroom, read_ok = await _headroom(deps)
+                numeric_found += numeric.headroom_errors_for(
+                    cls, proposal.get("patch") or [], headroom
+                )
                 fix = {
                     **proposal,
                     "target": {
@@ -335,10 +339,11 @@ def make_propose(deps: Any):
                     "cls": cls,
                     "managed_by": owner["managed_by"],
                     "banner": owner["banner"],
-                    "numeric_errors": numeric,
+                    "numeric_errors": numeric_found,
                     **_risk(cls, proposal.get("patch") or [], live),
                     "drift_protection": "path values verified; resourceVersion unverified",
-                    "unchecked": ["node_allocatable"],
+                    # Only claim the allocatable read failed when it did.
+                    "unchecked": [] if read_ok else ["node_allocatable"],
                 }
         elif proposal.get("kind") == "operator_action":
             fix = {**proposal, "cls": cls, "target": ref.__dict__}
@@ -411,3 +416,15 @@ def _risk(cls: str, patch: list[dict], live: dict) -> dict:
 
 
 _RISK_RANK = {"low": 0, "medium": 1, "high": 2}
+
+
+async def _headroom(deps: Any) -> tuple[dict, bool]:
+    """Free capacity per node, and whether the read succeeded."""
+    try:
+        nodes = await deps.fetch("/api/v1/nodes")
+        pods = await deps.fetch("/api/v1/pods")
+        return numeric.node_headroom(
+            (nodes or {}).get("items") or [], (pods or {}).get("items") or []
+        ), True
+    except Exception:  # a failed read is recorded, not raised: the fix still stands
+        return {}, False

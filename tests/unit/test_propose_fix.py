@@ -469,3 +469,51 @@ def test_a_non_quantity_path_is_not_a_quantity_change():
     from evolv.graph.patchable import quantity_direction
 
     assert quantity_direction("/spec/template/spec/containers/0/image", "a", "b") == ""
+
+
+# ---- node allocatable ------------------------------------------------------
+
+NODES = [{"metadata": {"name": "n1"}, "status": {"allocatable": {"memory": "4Gi", "cpu": "2"}}}]
+PODS = [
+    {"spec": {"nodeName": "n1", "containers": [{"resources": {"requests": {"memory": "3Gi"}}}]}}
+]
+
+
+def test_headroom_is_allocatable_minus_placed_requests():
+    from evolv.graph.numeric import node_headroom
+
+    assert node_headroom(NODES, PODS)["n1"]["memory"] == pytest.approx(1024**3)
+
+
+def test_a_value_over_headroom_is_caught():
+    from evolv.graph.numeric import headroom_errors, node_headroom
+
+    headroom = node_headroom(NODES, PODS)
+    assert headroom_errors("memory", "2Gi", headroom), "2Gi does not fit in 1Gi of free memory"
+    assert headroom_errors("memory", "512Mi", headroom) == []
+
+
+def test_a_value_exactly_equal_to_headroom_fits():
+    from evolv.graph.numeric import headroom_errors, node_headroom
+
+    headroom = node_headroom(NODES, PODS)
+    assert headroom_errors("memory", "1024Mi", headroom) == []
+
+
+def test_pods_without_a_node_consume_nothing():
+    from evolv.graph.numeric import node_headroom
+
+    pending = [{"spec": {"containers": [{"resources": {"requests": {"memory": "4Gi"}}}]}}]
+    assert node_headroom(NODES, pending)["n1"]["memory"] == pytest.approx(4 * 1024**3)
+
+
+async def test_a_failed_allocatable_read_keeps_unchecked(tmp_path):
+    """If the read fails the proposal says so, and does not pretend to have checked."""
+    from evolv.graph.nodes.propose import _headroom
+
+    class _Broken:
+        async def fetch(self, path):
+            raise RuntimeError("nodes unavailable")
+
+    headroom, ok = await _headroom(_Broken())
+    assert headroom == {} and ok is False
