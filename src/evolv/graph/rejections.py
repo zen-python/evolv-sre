@@ -9,6 +9,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+# A refusal for one of these reasons means the proposal was unsafe, not merely
+# malformed. Falling back to an operator action must not turn that into a conclusion.
+SECURITY_CODES = frozenset(
+    {
+        "hostpath_volume",
+        "runtime_socket",
+        "allow_all_rule",
+        "repo_change_denied",
+        "env_secret_name",
+        "env_new_reference",
+        "redacted_placeholder",
+    }
+)
+
+
 # code -> (what the model should do differently)
 CODES: dict[str, str] = {
     "path_not_allowed": "this failure class may not touch that path; choose an allowed one",
@@ -74,10 +89,13 @@ def as_rejections(messages: list[str]) -> list[Rejection]:
 
 
 def feedback(rejections: list[Rejection]) -> str:
-    """What goes back to the model: codes, messages, and what to do instead."""
+    """What goes back to the model: fixed templates only.
+
+    A guardrail's own message can quote a patch literal, a path from the cluster or an
+    evidence excerpt. This prompt goes to the model, so it carries the code and the
+    template, never the message: cluster text must not travel on a retry.
+    """
     lines = ["Your previous proposal was rejected. Fix these and return only the JSON:"]
-    for r in rejections:
-        lines.append(f"- {r.code}: {r.message}")
-        if r.code in CODES:
-            lines.append(f"  -> {CODES[r.code]}")
+    for code in sorted({r.code for r in rejections}):
+        lines.append(f"- {code}: {CODES.get(code, 'rejected by a guardrail')}")
     return "\n".join(lines)

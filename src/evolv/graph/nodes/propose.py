@@ -310,7 +310,7 @@ def make_propose(deps: Any):
                 "evidence_ids": proposal.get("evidence_ids") or [],
             }
         errors = (
-            guardrails(cls, proposal.get("patch"), ref.kind)
+            guardrails(cls, proposal.get("patch"), ref.kind, live)
             if proposal.get("kind") == "patch"
             else []
         )
@@ -320,7 +320,10 @@ def make_propose(deps: Any):
                 errors = from_cluster
         # Ask again with the reason, at most MAX_FIX_RETRIES times. Each retry is a
         # model round trip, so the meter and the budget count it like any other.
-        retries = 0
+        # A resumed node must continue, not repeat: the count and the history it has
+        # already spent come from state, so a crash costs at most one round trip.
+        retries = int(state.get("fix_retries", 0) or 0)
+        history = list(state.get("fix_rejections") or [])
         while errors and retries < MAX_FIX_RETRIES and proposal.get("kind") == "patch":
             retries += 1
             correction = await deps.llm_json(
@@ -336,6 +339,9 @@ def make_propose(deps: Any):
             errors = guardrails(cls, proposal.get("patch"), ref.kind, live)
             if not errors:
                 errors = from_cluster_text(cls, proposal.get("patch") or [], state)
+            history += [str(r) for r in rejections.as_rejections(errors)]
+            state["fix_retries"] = retries
+            state["fix_rejections"] = history
         fix: dict | None = None
         if not errors and proposal.get("kind") == "patch":
             rv = (live.get("metadata") or {}).get("resourceVersion", "")
@@ -349,7 +355,8 @@ def make_propose(deps: Any):
                 proposal["rollback"] = [kubectl_rollout("undo", ref)]
                 owner = ownership.detect(live)
                 numeric_found = numeric_errors(cls, proposal.get("patch") or [], state)
-                headroom, read_ok = await _headroom(deps)
+                denied = tuple(getattr(getattr(deps, "policy", None), "namespaces_deny", ()) or ())
+                headroom, read_ok = await _headroom(deps, denied)
                 numeric_found += numeric.headroom_errors_for(
                     cls, proposal.get("patch") or [], headroom
                 )
@@ -385,6 +392,9 @@ def make_propose(deps: Any):
                 "cls": cls,
                 "target": ref.__dict__,
                 "refused_patch": {"patch": proposal.get("patch"), "errors": errors},
+                "fix_refused_by_guardrail": any(
+                    r.code in rejections.SECURITY_CODES for r in rejections.as_rejections(errors)
+                ),
                 "risk": "high",
                 "risk_note": "a refused patch: the change is the operator's to make",
             }
@@ -403,11 +413,15 @@ def make_propose(deps: Any):
             )
             if errs:
                 fix["errors"] = errs
+            if fix.get("fix_refused_by_guardrail"):
+                # A security refusal is a verdict about the proposal, not the run.
+                fix["risk"] = "high"
+                rca["fix_refused_by_guardrail"] = True
         return {
             "evidence": [live_ev],
             "fix": fix,
             "fix_errors": errors,
-            "fix_rejections": [str(r) for r in rejections.as_rejections(errors)],
+            "fix_rejections": history or [str(r) for r in rejections.as_rejections(errors)],
             "fix_retries": retries,
             "steps": 1,
         }
@@ -461,13 +475,24 @@ def _risk(cls: str, patch: list[dict], live: dict) -> dict:
 _RISK_RANK = {"low": 0, "medium": 1, "high": 2}
 
 
-async def _headroom(deps: Any) -> tuple[dict, bool]:
-    """Free capacity per node, and whether the read succeeded."""
+async def _headroom(deps: Any, namespaces_deny: tuple[str, ...] = ()) -> tuple[dict, bool]:
+    """Free capacity per node, and whether the read succeeded.
+
+    The pod read is cluster-wide, so only what is computed survives: a node name and a
+    number. Pod details from other namespaces never enter the result, and pods in a
+    denied namespace are not counted at all.
+    """
     try:
         nodes = await deps.fetch("/api/v1/nodes")
         pods = await deps.fetch("/api/v1/pods")
-        return numeric.node_headroom(
-            (nodes or {}).get("items") or [], (pods or {}).get("items") or []
-        ), True
     except Exception:  # a failed read is recorded, not raised: the fix still stands
         return {}, False
+    items = [
+        {
+            "spec": p.get("spec") or {},
+            "status": {"phase": (p.get("status") or {}).get("phase")},
+        }
+        for p in (pods or {}).get("items") or []
+        if ((p.get("metadata") or {}).get("namespace") or "") not in namespaces_deny
+    ]
+    return numeric.node_headroom((nodes or {}).get("items") or [], items), True

@@ -218,6 +218,11 @@ def resolve_status(
         reasons.append("budget_exhausted")
         status = _lowest(status, "inconclusive")
 
+    # A fallback from a security refusal is not a fix: it cannot conclude.
+    if rca.get("fix_refused_by_guardrail"):
+        reasons.append("fix_refused_by_guardrail")
+        status = _lowest(status, "likely")
+
     calls = int(rca.get("answerable_questions") or 0)
     if calls:
         if budget.get("can_loop"):

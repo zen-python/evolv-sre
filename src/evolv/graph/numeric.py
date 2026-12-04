@@ -78,6 +78,10 @@ def node_headroom(nodes: list[dict], pods: list[dict]) -> dict[str, dict[str, fl
         allocatable = (node.get("status") or {}).get("allocatable") or {}
         out[name] = {k: parse_quantity(v) for k, v in allocatable.items() if k in ("cpu", "memory")}
     for pod in pods or []:
+        # A pod that finished releases its requests; counting it would understate the
+        # headroom and make a safe change look unsafe.
+        if (pod.get("status") or {}).get("phase") in ("Succeeded", "Failed"):
+            continue
         spec = pod.get("spec") or {}
         node_name = str(spec.get("nodeName") or "")
         if node_name not in out:
