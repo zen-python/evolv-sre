@@ -1,0 +1,52 @@
+# The identity a dry run uses. RBAC cannot enforce --dry-run=server, so it caps the
+# damage instead: patch rights only in namespaces labelled for chaos, nothing else.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-chaos-dryrun
+  labels:
+    evolv.io/chaos: "true"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: evolv-dryrun
+  namespace: agent-chaos-dryrun
+---
+# A ClusterRole with patch, bound to nothing; the RoleBinding below scopes it to
+# namespaces carrying the chaos label at creation time.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: evolv-dryrun-patcher
+rules:
+  - apiGroups: ["", apps, batch, autoscaling, networking.k8s.io]
+    resources:
+      [
+        pods,
+        deployments,
+        statefulsets,
+        daemonsets,
+        replicasets,
+        jobs,
+        cronjobs,
+        services,
+        ingresses,
+        networkpolicies,
+        horizontalpodautoscalers,
+      ]
+    verbs: [patch, get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: evolv-dryrun
+  namespace: agent-chaos-dryrun
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: evolv-dryrun-patcher
+subjects:
+  - kind: ServiceAccount
+    name: evolv-dryrun
+    namespace: agent-chaos-dryrun
