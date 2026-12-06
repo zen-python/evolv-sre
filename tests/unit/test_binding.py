@@ -152,3 +152,44 @@ def test_the_patcher_role_is_one_api_group_per_rule():
         assert "*" not in rule["resources"]
     covered = {r for rule in role["rules"] for r in rule["resources"]}
     assert {"pods", "deployments", "services"} <= covered
+
+
+def test_the_reader_role_is_get_and_list_only():
+    """The agent's identity must never gain a write, an exec or a Secret read."""
+    import pathlib
+
+    import yaml
+
+    path = pathlib.Path(__file__).parents[2] / "deploy" / "rbac" / "reader.yaml"
+    docs = [d for d in yaml.safe_load_all(path.read_text()) if d]
+    role = next(d for d in docs if d["kind"] == "ClusterRole")
+    for rule in role["rules"]:
+        assert set(rule["verbs"]) <= {"get", "list"}, rule["verbs"]
+        assert "watch" not in rule["verbs"], rule
+        resources = rule["resources"]
+        assert "secrets" not in resources, "the agent identity must not read Secrets"
+        assert not any(r.endswith("/exec") or r.endswith("/attach") for r in resources), resources
+    binding = next(d for d in docs if d["kind"] == "ClusterRoleBinding")
+    assert binding["subjects"] == [
+        {"kind": "ServiceAccount", "name": "evolv-sa", "namespace": "evolv"}
+    ]
+
+
+def test_the_reader_preflight_catches_a_writable_identity():
+    from evolv.eval.preflight import READER_CHECKS, IdentityTooBroad, check_reader
+
+    def runner(argv):
+        verb, resource = argv[5], argv[6]
+        ns = argv[argv.index("-n") + 1]
+        allowed = {(v, r, n) for v, r, n, ok in READER_CHECKS if ok}
+        return subprocess.CompletedProcess(
+            argv, 0, "yes" if (verb, resource, ns) in allowed else "no", ""
+        )
+
+    assert all(c.ok for c in check_reader("agent-lab", run=runner))
+
+    def widened(argv):
+        return subprocess.CompletedProcess(argv, 0, "yes", "")
+
+    with pytest.raises(IdentityTooBroad, match="secrets"):
+        check_reader("agent-lab", run=widened)

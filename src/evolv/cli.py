@@ -267,7 +267,7 @@ def live(
 ) -> None:
     """Plan or run a live validation session against the lab. Never touches another cluster."""
     from evolv.eval.live import commit_of, verify_cluster
-    from evolv.eval.preflight import IdentityTooBroad, check_identity
+    from evolv.eval.preflight import IdentityTooBroad, check_identity, check_reader
     from evolv.eval.runner_live import Refused, make_plan, parse_caps
     from evolv.eval.runner_live import confirm as require_confirmation
     from evolv.runtime import Runtime
@@ -276,7 +276,7 @@ def live(
         lab = context or "agent-lab"
         try:
             verify_cluster(lab)
-            checks = check_identity(lab)
+            checks = check_identity(lab) + check_reader(lab)
         except IdentityTooBroad as exc:
             typer.echo(f"identity too broad: {exc}", err=True)
             typer.echo(

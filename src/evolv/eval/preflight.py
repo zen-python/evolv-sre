@@ -137,3 +137,50 @@ def check_run_binding(context: str, namespace: str, run: Any = None) -> list[Ide
     if bad:
         raise IdentityTooBroad("the run binding is not what was asked for: " + "; ".join(bad))
     return checks
+
+
+# The agent's own identity, from the v3 bootstrap. It must read and nothing more.
+READER_SA = "system:serviceaccount:evolv:evolv-sa"
+READER_CHECKS: tuple[tuple[str, str, str, bool], ...] = (
+    ("list", "pods", "default", True),
+    ("get", "configmaps", "default", True),
+    ("get", "secrets", "default", False),
+    ("list", "secrets", "default", False),
+    ("create", "pods", "default", False),
+    ("delete", "pods", "default", False),
+    ("create", "pods/exec", "default", False),
+)
+
+
+def _can_i_as(run: Any, context: str, user: str, verb: str, resource: str, namespace: str) -> bool:
+    proc = run(
+        [
+            "kubectl",
+            "--context",
+            context,
+            "auth",
+            "can-i",
+            verb,
+            resource,
+            "-n",
+            namespace,
+            "--as",
+            user,
+        ]
+    )
+    return getattr(proc, "stdout", "").strip() == "yes"
+
+
+def check_reader(context: str, run: Any = None) -> list[IdentityCheck]:
+    """The read-only identity reads workloads and cannot write, exec or read Secrets."""
+    runner = run or (lambda a: subprocess.run(a, capture_output=True, text=True, check=False))
+    results = [
+        IdentityCheck(
+            verb, resource, ns, expected, _can_i_as(runner, context, READER_SA, verb, resource, ns)
+        )
+        for verb, resource, ns, expected in READER_CHECKS
+    ]
+    bad = [r.describe() for r in results if not r.ok]
+    if bad:
+        raise IdentityTooBroad("the read-only identity is not read-only: " + "; ".join(bad))
+    return results
