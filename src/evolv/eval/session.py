@@ -101,16 +101,33 @@ def run_session(
                 # The binding exists now: prove it grants what it should, before a
                 # workload is applied, and clean up if it does not.
                 deps.verify_binding(ns)
-                from evolv.eval.precondition import wait_for
+                from evolv.eval.precondition import NotManifested, wait_for
 
                 # The fault must be visible before the agent is asked about it, or a
                 # slow cluster is scored as an agent failure.
                 require_canaries(canaries, lambda ns=ns, e=entry: deps.observe(ns, e))
-                observed = wait_for(
-                    lambda ns=ns, e=entry: deps.observe(ns, e),
-                    entry.get("precondition") or {},
-                    timeout_s=deps.precondition_timeout_s,
-                ).observed
+                try:
+                    observed = wait_for(
+                        lambda ns=ns, e=entry: deps.observe(ns, e),
+                        entry.get("precondition") or {},
+                        timeout_s=deps.precondition_timeout_s,
+                    ).observed
+                except NotManifested:
+                    record = RunRecord(
+                        scenario=sid,
+                        attempt=attempt,
+                        model=deps.meter.model,
+                        tokens=0,
+                        usd=0.0,
+                        steps=0,
+                        status="failed",
+                        category="not_manifested",
+                    )
+                    deps.record(record)
+                    result.records.append(record)
+                    if on_plan is not None:
+                        on_plan(f"{sid} attempt {attempt}: failed (not_manifested)")
+                    continue
                 record = run_scenario(
                     sid,
                     attempt,

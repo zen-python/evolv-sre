@@ -63,11 +63,25 @@ def observe(context: str, ns: str, entry: dict) -> dict:
             reason = reason or last.get("reason", "")
     proc = kubectl(context, "get", "pvc", "-n", ns, "-o", "json")
     pvcs = (json.loads(proc.stdout or "{}").get("items") or []) if proc.returncode == 0 else []
+    proc = kubectl(context, "get", "endpoints", "-n", ns, "-o", "json")
+    eps = (json.loads(proc.stdout or "{}").get("items") or []) if proc.returncode == 0 else []
+    endpoints_empty = all(
+        not any(s.get("addresses") for s in (ep.get("subsets") or [])) for ep in eps
+    )
+    proc = kubectl(context, "get", "deployments", "-n", ns, "-o", "json")
+    deps_list = (json.loads(proc.stdout or "{}").get("items") or []) if proc.returncode == 0 else []
+    condition = ""
+    for d in deps_list:
+        for c in (d.get("status") or {}).get("conditions") or []:
+            if c.get("reason") == "ProgressDeadlineExceeded":
+                condition = "ProgressDeadlineExceeded"
     return {
         "waiting_reason": waiting,
         "terminated_reason": reason,
         "pod_phase": (items[0].get("status") or {}).get("phase", "") if items else "",
         "pvc_phase": (pvcs[0].get("status") or {}).get("phase", "") if pvcs else "",
+        "endpoints_empty": endpoints_empty,
+        "condition": condition,
         "ready_replicas": 0,
     }
 
