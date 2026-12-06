@@ -15,6 +15,7 @@ from evolv.eval.cleanup import namespace_manifest
 from evolv.eval.harness import Meter, RunRecord, run_scenario
 from evolv.eval.live import Naming
 from evolv.eval.smoke import Check, checklist, passed
+from evolv.eval.stage import role_binding
 
 
 @dataclass
@@ -32,6 +33,7 @@ class Deps:
     record: Callable[[RunRecord], None]
     meter: Meter
     precondition_timeout_s: float = 120.0
+    verify_binding: Callable[[str], Any] = lambda ns: None
 
 
 @dataclass
@@ -66,9 +68,18 @@ def run_session(
             ns = naming.namespace(sid)
             if deps.exists(ns):
                 raise RuntimeError(f"namespace {ns} already exists; run cleanup first")
-            manifests = namespace_manifest(ns, run_id), *_stage(entry, ns, run_id)
+            # Namespace, then the dry-run binding, then the workloads: the grant
+            # exists before anything it covers is applied.
+            manifests = (
+                namespace_manifest(ns, run_id),
+                role_binding(ns),
+                *_stage(entry, ns, run_id),
+            )
             deps.apply(list(manifests))
             try:
+                # The binding exists now: prove it grants what it should, before a
+                # workload is applied, and clean up if it does not.
+                deps.verify_binding(ns)
                 from evolv.eval.precondition import wait_for
 
                 # The fault must be visible before the agent is asked about it, or a

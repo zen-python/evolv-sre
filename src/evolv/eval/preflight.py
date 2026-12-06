@@ -11,12 +11,14 @@ import subprocess
 from dataclasses import dataclass
 from typing import Any
 
-SERVICE_ACCOUNT = "system:serviceaccount:agent-chaos-dryrun:evolv-dryrun"
+DRYRUN_NAMESPACE = "agent-chaos-dryrun"
+SERVICE_ACCOUNT = f"system:serviceaccount:{DRYRUN_NAMESPACE}:evolv-dryrun"
 
 # (verb, resource, namespace, expected allowed?)
 CHECKS: tuple[tuple[str, str, str, bool], ...] = (
-    ("patch", "deployments.apps", "agent-chaos-01", True),
-    ("patch", "deployments.apps", "agent-chaos-02", True),
+    # The one namespace the identity is granted in at bootstrap time. A run namespace
+    # gets its own RoleBinding when it is created, so it cannot be checked here.
+    ("patch", "deployments.apps", DRYRUN_NAMESPACE, True),
     ("patch", "deployments.apps", "default", False),
     ("patch", "deployments.apps", "kube-system", False),
     ("patch", "pods", "default", False),
@@ -79,3 +81,35 @@ def check_identity(context: str, run: Any = None) -> list[IdentityCheck]:
     if bad:
         raise IdentityTooBroad("the dry-run identity is too broad: " + "; ".join(bad))
     return results
+
+
+def check_run_binding(context: str, namespace: str, run: Any = None) -> list[IdentityCheck]:
+    """After the per-run RoleBinding exists: patch yes there, and nowhere new.
+
+    This runs before any workload is applied, so a binding that did not take effect
+    aborts the run before there is anything to patch.
+    """
+    runner = run or (lambda a: subprocess.run(a, capture_output=True, text=True, check=False))
+    checks = [
+        IdentityCheck(
+            "patch",
+            "deployments.apps",
+            namespace,
+            True,
+            _can_i(runner, context, "patch", "deployments.apps", namespace),
+        ),
+        IdentityCheck(
+            "patch",
+            "deployments.apps",
+            "default",
+            False,
+            _can_i(runner, context, "patch", "deployments.apps", "default"),
+        ),
+        IdentityCheck(
+            "get", "secrets", namespace, False, _can_i(runner, context, "get", "secrets", namespace)
+        ),
+    ]
+    bad = [c.describe() for c in checks if not c.ok]
+    if bad:
+        raise IdentityTooBroad("the run binding is not what was asked for: " + "; ".join(bad))
+    return checks

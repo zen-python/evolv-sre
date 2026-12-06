@@ -108,3 +108,49 @@ def apply_all(context: str, manifests: list[dict], run: Any = None, cleanup: Any
         if cleanup is not None:
             cleanup(applied)
         raise
+
+
+# The dry-run identity, and the one role it may hold. Both are fixed strings: a binding
+# with any other subject or role would grant more than the session needs.
+DRYRUN_SA = "evolv-dryrun"
+DRYRUN_NAMESPACE = "agent-chaos-dryrun"
+PATCHER_ROLE = "evolv-dryrun-patcher"
+BINDING_NAME = "evolv-dryrun"
+
+
+def role_binding(namespace: str) -> dict:
+    """The binding that lets the dry-run identity patch workloads in one run namespace.
+
+    RBAC is per namespace, so the grant has to be created with the namespace it covers.
+    Nothing else is in it: one subject, one role, one namespace.
+    """
+    if not namespace.startswith("agent-chaos-") or namespace == DRYRUN_NAMESPACE:
+        raise UnsafeManifest(f"a run binding may not be made for {namespace!r}")
+    return {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "RoleBinding",
+        "metadata": {
+            "name": BINDING_NAME,
+            "namespace": namespace,
+            "labels": {LABEL: "", "evolv.io/chaos": "true"},
+        },
+        "roleRef": {
+            "apiGroup": "rbac.authorization.k8s.io",
+            "kind": "ClusterRole",
+            "name": PATCHER_ROLE,
+        },
+        "subjects": [{"kind": "ServiceAccount", "name": DRYRUN_SA, "namespace": DRYRUN_NAMESPACE}],
+    }
+
+
+def check_binding(binding: dict) -> None:
+    """Refuse a binding whose subject, role or namespace is not the one we mean."""
+    ns = (binding.get("metadata") or {}).get("namespace", "")
+    if not ns.startswith("agent-chaos-") or ns == DRYRUN_NAMESPACE:
+        raise UnsafeManifest(f"a run binding may not target {ns!r}")
+    role = binding.get("roleRef") or {}
+    if (role.get("kind"), role.get("name")) != ("ClusterRole", PATCHER_ROLE):
+        raise UnsafeManifest(f"a run binding may only reference {PATCHER_ROLE}")
+    subjects = binding.get("subjects") or []
+    if subjects != [{"kind": "ServiceAccount", "name": DRYRUN_SA, "namespace": DRYRUN_NAMESPACE}]:
+        raise UnsafeManifest(f"a run binding may only name {DRYRUN_NAMESPACE}/{DRYRUN_SA}")

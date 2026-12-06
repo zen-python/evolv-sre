@@ -17,7 +17,7 @@ from evolv.eval.cleanup import cleanup as cleanup_ns
 from evolv.eval.dryrun import argv_for
 from evolv.eval.dryrun import run as run_dry
 from evolv.eval.harness import Meter, RunRecord
-from evolv.eval.preflight import check_identity
+from evolv.eval.preflight import check_identity, check_run_binding
 from evolv.eval.promptlog import PromptLog
 from evolv.eval.session import Deps
 
@@ -134,6 +134,7 @@ def deps_for(
         exists=lambda ns: exists(context, ns),
         apply=lambda manifests: apply(context, manifests),
         cleanup=lambda ns: _cleanup(context, ns),
+        verify_binding=lambda ns: check_run_binding(context, ns),
         observe=lambda ns, entry: observe(context, ns, entry),
         run_agent=lambda ns, entry: run_agent(context, ns, entry),
         dry_run=dry,

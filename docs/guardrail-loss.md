@@ -22,3 +22,15 @@ Two tests now make that class of failure visible:
 
 The general lesson: a rule tested only at its helper can be dead in the pipeline while
 its test stays green. Test at the entry point the pipeline actually calls.
+
+## A parameter shadowing an import
+
+`esre live`'s `--confirm` option was named `confirm`, and the module imported a function
+of the same name. Inside the function body the parameter won, so `confirm(...)` called a
+`str` and raised `AttributeError: 'function' object has no attribute 'strip'` — on the
+one path every test skipped by passing `--yes`.
+
+Ruff has no rule for a parameter shadowing an import; `A001`/`A002` cover builtins only.
+Pyright reports it as `reportOptionalCall`/`reportCallIssue`, which is why the tree-wide
+ratchet now runs in CI. The test added with the fix invokes the command **without**
+`--yes`, so the typed-confirmation path is exercised rather than bypassed.
