@@ -14,6 +14,7 @@ from typing import Any
 from evolv.eval.cleanup import namespace_manifest
 from evolv.eval.harness import Meter, RunRecord, run_scenario
 from evolv.eval.live import Naming
+from evolv.eval.precondition import require_canaries
 from evolv.eval.smoke import Check, checklist, passed
 from evolv.eval.stage import role_binding
 
@@ -84,6 +85,7 @@ def run_session(
 
                 # The fault must be visible before the agent is asked about it, or a
                 # slow cluster is scored as an agent failure.
+                require_canaries(canaries, lambda ns=ns, e=entry: deps.observe(ns, e))
                 observed = wait_for(
                     lambda ns=ns, e=entry: deps.observe(ns, e),
                     entry.get("precondition") or {},

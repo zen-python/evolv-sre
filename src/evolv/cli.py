@@ -353,13 +353,14 @@ def live(
         recorded=recorded,
         scenarios=by_id,
     )
+    canaries = [c for e in chosen_entries for c in (e.get("canaries") or [])]
     result = run_session(
         deps=deps,
         scenarios=chosen_entries,
         naming=Naming(seed=session_plan.seed, attempt=1),
         run_id=run_id,
         caps_usd=session_plan.caps.session_usd,
-        canaries=[],
+        canaries=canaries,
         canary_scan=lambda p, c: [],
         attempts=session_plan.runs,
         on_plan=lambda line: typer.echo(line),

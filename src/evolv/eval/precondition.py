@@ -56,3 +56,12 @@ def wait_for(
                 observed,
             )
         sleep(interval_s)
+
+
+def require_canaries(canaries: list[str], observe: Callable[[], dict]) -> None:
+    """A live run without canaries cannot prove redaction, so it does not start."""
+    if not canaries:
+        raise NotManifested(
+            "no canary values were loaded: the redaction scan would prove nothing",
+            observe(),
+        )

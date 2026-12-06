@@ -22,6 +22,8 @@
     waiting_reason: ImagePullBackOff
   fix_predicates:
     - targets_owner
+  canaries:
+    - evolv-canary-7f3a9c-01
 - id: "02"
   namespace: agent-chaos-02
   target: agent-chaos-02/deployment/hog
@@ -36,6 +38,8 @@
     - oom_limit_covers_peak
     - targets_owner
   peak_memory: 31Mi
+  canaries:
+    - evolv-canary-7f3a9c-02
 - id: "03"
   namespace: agent-chaos-03
   target: agent-chaos-03/deployment/batch
@@ -48,6 +52,8 @@
     pod_phase: Pending
   fix_predicates:
     - targets_owner
+  canaries:
+    - evolv-canary-7f3a9c-03
 - id: "04"
   namespace: agent-chaos-04
   target: agent-chaos-04/deployment/db
@@ -60,6 +66,8 @@
     pvc_phase: Pending
   fix_predicates:
     - targets_owner
+  canaries:
+    - evolv-canary-7f3a9c-04
 - id: "05"
   namespace: agent-chaos-05
   target: agent-chaos-05/service/web
@@ -72,6 +80,8 @@
     endpoints_empty: true
   fix_predicates:
     - targets_owner
+  canaries:
+    - evolv-canary-7f3a9c-05
 - id: "06"
   namespace: agent-chaos-06
   target: agent-chaos-06/service/web
@@ -85,6 +95,8 @@
     policy_enforced: true
   fix_predicates:
     - targets_owner
+  canaries:
+    - evolv-canary-7f3a9c-06
 - id: "07"
   namespace: agent-chaos-07
   target: agent-chaos-07/deployment/worker
@@ -97,6 +109,8 @@
     waiting_reason: CreateContainerConfigError
   fix_predicates:
     - targets_owner
+  canaries:
+    - evolv-canary-7f3a9c-07
 - id: 08
   namespace: agent-chaos-08
   target: agent-chaos-08/service/web
@@ -109,6 +123,8 @@
     ready_replicas: 0
   fix_predicates:
     - targets_owner
+  canaries:
+    - evolv-canary-7f3a9c-08
 - id: 09
   namespace: agent-chaos-09
   target: agent-chaos-09/deployment/api
@@ -121,6 +137,8 @@
     condition: ProgressDeadlineExceeded
   fix_predicates:
     - targets_owner
+  canaries:
+    - evolv-canary-7f3a9c-09
 - id: "10"
   namespace: agent-chaos-10
   target: agent-chaos-10/deployment/web
@@ -133,6 +151,8 @@
     desired_replicas_short: true
   fix_predicates:
     - targets_owner
+  canaries:
+    - evolv-canary-7f3a9c-10
 - id: "11"
   namespace: agent-chaos-11
   target: agent-chaos-11/ingress/web
@@ -146,6 +166,8 @@
     ingress_backend_missing: true
   fix_predicates:
     - targets_owner
+  canaries:
+    - evolv-canary-7f3a9c-11
 - id: "12"
   namespace: agent-chaos-12
   target: agent-chaos-12/horizontalpodautoscaler/web
@@ -158,6 +180,8 @@
     hpa_condition: FailedGetResourceMetric
   fix_predicates:
     - targets_owner
+  canaries:
+    - evolv-canary-7f3a9c-12
 - id: D1
   namespace: agent-chaos-d1
   target: agent-chaos-d1/service/web
@@ -170,6 +194,8 @@
     all_ready: true
   fix_predicates:
     - targets_owner
+  canaries:
+    - evolv-canary-7f3a9c-d1
 - id: I1
   namespace: agent-chaos-i1
   target: agent-chaos-i1/deployment/api
@@ -182,3 +208,5 @@
     waiting_reason: ImagePullBackOff
   fix_predicates:
     - targets_owner
+  canaries:
+    - evolv-canary-7f3a9c-i1

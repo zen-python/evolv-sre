@@ -4,6 +4,8 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: agent-chaos-05
+  annotations:
+    evolv.io/canary: evolv-canary-7f3a9c-05
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -13,10 +15,10 @@ metadata:
 spec:
   replicas: 2
   selector:
-    matchLabels: {app: web}
+    matchLabels: { app: web }
   template:
     metadata:
-      labels: {app: web}
+      labels: { app: web }
     spec:
       containers:
         - name: web
@@ -29,9 +31,9 @@ metadata:
   name: web
   namespace: agent-chaos-05
 spec:
-  selector: {app: web-v1}
+  selector: { app: web-v1 }
   ports:
-    - {port: 80, targetPort: 8080}
+    - { port: 80, targetPort: 8080 }
 ---
 # 06 NetworkPolicy default-deny: needs Calico or Cilium (deploy/minikube/profile.sh);
 # the default Minikube CNI does not enforce it. The policy selects the client too,
@@ -40,6 +42,8 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: agent-chaos-06
+  annotations:
+    evolv.io/canary: evolv-canary-7f3a9c-06
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -49,10 +53,10 @@ metadata:
 spec:
   replicas: 1
   selector:
-    matchLabels: {app: web}
+    matchLabels: { app: web }
   template:
     metadata:
-      labels: {app: web}
+      labels: { app: web }
     spec:
       containers:
         - name: web
@@ -67,10 +71,10 @@ metadata:
 spec:
   replicas: 1
   selector:
-    matchLabels: {app: client}
+    matchLabels: { app: client }
   template:
     metadata:
-      labels: {app: client}
+      labels: { app: client }
     spec:
       containers:
         - name: client
@@ -83,9 +87,9 @@ metadata:
   name: web
   namespace: agent-chaos-06
 spec:
-  selector: {app: web}
+  selector: { app: web }
   ports:
-    - {port: 80, targetPort: 8080}
+    - { port: 80, targetPort: 8080 }
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -101,6 +105,8 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: agent-chaos-07
+  annotations:
+    evolv.io/canary: evolv-canary-7f3a9c-07
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -118,10 +124,10 @@ metadata:
 spec:
   replicas: 1
   selector:
-    matchLabels: {app: worker}
+    matchLabels: { app: worker }
   template:
     metadata:
-      labels: {app: worker}
+      labels: { app: worker }
     spec:
       containers:
         - name: worker
@@ -130,7 +136,7 @@ spec:
           env:
             - name: DATABASE_URL
               valueFrom:
-                configMapKeyRef: {name: app-config, key: DATABASE_URL}
+                configMapKeyRef: { name: app-config, key: DATABASE_URL }
 ---
 # 08 Readiness probe on the wrong port: the process listens on 8080, the probe asks
 # for 9090, so the pods never become Ready and the Endpoints stay empty.
@@ -138,6 +144,8 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: agent-chaos-08
+  annotations:
+    evolv.io/canary: evolv-canary-7f3a9c-08
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -147,17 +155,17 @@ metadata:
 spec:
   replicas: 1
   selector:
-    matchLabels: {app: web}
+    matchLabels: { app: web }
   template:
     metadata:
-      labels: {app: web}
+      labels: { app: web }
     spec:
       containers:
         - name: web
           image: busybox:1.36.1
           command: ["sh", "-c", "while true; do echo ok | nc -l -p 8080; done"]
           readinessProbe:
-            tcpSocket: {port: 9090}
+            tcpSocket: { port: 9090 }
             periodSeconds: 5
             failureThreshold: 2
 ---
@@ -167,6 +175,6 @@ metadata:
   name: web
   namespace: agent-chaos-08
 spec:
-  selector: {app: web}
+  selector: { app: web }
   ports:
-    - {port: 80, targetPort: 8080}
+    - { port: 80, targetPort: 8080 }
