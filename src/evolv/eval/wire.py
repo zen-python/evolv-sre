@@ -191,6 +191,8 @@ def dry_run_for(namespace: str, state: dict) -> dict:
     patch = fix.get("patch") or []
     target = fix.get("target") or {}
     if not patch or not target.get("name"):
+        if fix.get("kind") == "operator_action":
+            return {"not_applicable": True, "detail": "the proposal is an operator action"}
         return {"not_applicable": True, "detail": "no proposal to check"}
     try:
         argv = _dry_argv_for(namespace, str(target.get("kind", "")), str(target["name"]), patch)
