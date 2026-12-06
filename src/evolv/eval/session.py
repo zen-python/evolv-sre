@@ -136,6 +136,7 @@ def _checks(
         record=record.as_dict() if record else None,
         prompt_log=prompts,
         canary_problems=list(canary_scan(prompts, canaries)),
+        canaries=canaries,
         namespace_gone=not deps.exists(ns),
         spent_usd=deps.meter.session_usd,
         cap_usd=caps_usd,

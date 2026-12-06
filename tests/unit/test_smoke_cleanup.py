@@ -11,6 +11,7 @@ def _checks(**kw):
         record={"scenario": "02"},
         prompt_log=["a prompt"],
         canary_problems=[],
+        canaries=["canary-x"],
         namespace_gone=True,
         spent_usd=0.01,
         cap_usd=0.05,
@@ -127,3 +128,27 @@ def test_an_interrupted_run_leaves_a_labelled_namespace_that_cleanup_removes():
     result = cleanup("agent-lab", runner=runner)
     assert result.deleted == ["agent-chaos-02-crash1"]
     assert live["namespaces"] == [], "nothing is left behind"
+
+
+def test_no_canaries_makes_the_scan_not_applicable_not_ok():
+    checks = _checks(canaries=[])
+    canary = next(c for c in checks if "canary" in c.name)
+    assert canary.state == "n/a" and "proves nothing" in canary.detail
+    assert "[n/a ]" in canary.line()
+
+
+def test_a_leaked_canary_is_a_failure():
+    checks = _checks(canary_problems=["prompt 0: canary canary-x"])
+    assert not passed(checks)
+    assert next(c for c in checks if "canary" in c.name).state == "fail"
+
+
+def test_a_dry_run_with_no_proposal_is_not_applicable():
+    checks = _checks(dry_run={"not_applicable": True, "detail": "no proposal to check"})
+    dry = next(c for c in checks if "dry run" in c.name)
+    assert dry.state == "n/a" and passed(checks)
+
+
+def test_every_check_prints_its_state():
+    for c in _checks():
+        assert c.line().startswith(("[ok  ]", "[FAIL]", "[n/a ]"))

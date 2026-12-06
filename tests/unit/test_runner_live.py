@@ -168,8 +168,8 @@ def test_a_run_prints_the_checklist_and_the_report(monkeypatch, tmp_path):
         ok = True
         aborted = None
         checks: ClassVar[list] = [
-            Check("a RunRecord was written", True),
-            Check("cleanup verified", True),
+            Check("a RunRecord was written", "ok"),
+            Check("cleanup verified", "ok"),
         ]
         records: ClassVar[list] = [RunRecord("02", 1, "m", 1, 0.0, 3, "conclusive", "crash_oom")]
 

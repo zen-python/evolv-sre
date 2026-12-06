@@ -1,24 +1,36 @@
-"""Smoke criteria are about plumbing, not correctness.
+"""Smoke criteria are about plumbing, not correctness, and say when one does not apply.
 
-A smoke run answers "does the machinery work end to end?". The agent being right is a
-bonus; a written record, a clean prompt log, a verified cleanup, spend under the cap and
-a dry run that ran (or refused with a reason) are the gate.
+A check that cannot be evaluated is `n/a` with a reason, never silently `ok`. A smoke
+passes when nothing failed: `ok` and `n/a` both let it through, `fail` does not.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
+
+State = Literal["ok", "fail", "n/a"]
+_MARK = {"ok": "ok  ", "fail": "FAIL", "n/a": "n/a "}
 
 
 @dataclass
 class Check:
     name: str
-    ok: bool
+    state: State
     detail: str = ""
 
+    @property
+    def ok(self) -> bool:
+        """True when the check did not fail: `n/a` counts, a failure does not."""
+        return self.state != "fail"
+
     def line(self) -> str:
-        mark = "ok  " if self.ok else "FAIL"
-        return f"[{mark}] {self.name}{(': ' + self.detail) if self.detail else ''}"
+        detail = f": {self.detail}" if self.detail else ""
+        return f"[{_MARK[self.state]}] {self.name}{detail}"
+
+
+def _state(ok: bool, why: str = "") -> State:
+    return "ok" if ok else "fail"
 
 
 def checklist(
@@ -26,33 +38,58 @@ def checklist(
     record: dict | None,
     prompt_log: list[str],
     canary_problems: list[str],
+    canaries: list[str] | None,
     namespace_gone: bool,
     spent_usd: float,
     cap_usd: float,
     dry_run: dict | None,
 ) -> list[Check]:
-    """The five plumbing checks, in order, each with what it saw."""
+    """The five plumbing checks, in order, each with its state and what it saw."""
+    if not canaries:
+        canary = Check(
+            "the prompt log carries no canary",
+            "n/a",
+            "no canary values were loaded, so the scan proves nothing",
+        )
+    else:
+        canary = Check(
+            "the prompt log carries no canary",
+            _state(not canary_problems),
+            f"{len(prompt_log)} prompt(s), {len(canaries)} canaries"
+            + (f", leaked: {canary_problems[:2]}" if canary_problems else ""),
+        )
+    if dry_run is None:
+        dry = Check("the dry run ran or refused with a reason", "fail", "not attempted")
+    elif dry_run.get("not_applicable"):
+        dry = Check(
+            "the dry run ran or refused with a reason",
+            "n/a",
+            dry_run.get("detail", "no proposal to check"),
+        )
+    else:
+        dry = Check("the dry run ran or refused with a reason", "ok", dry_run.get("detail", ""))
     return [
         Check(
             "a RunRecord was written",
-            bool(record),
+            _state(bool(record)),
             f"scenario {record.get('scenario')}" if record else "none",
         ),
         Check(
-            "the prompt log exists and is clean",
-            bool(prompt_log) and not canary_problems,
-            f"{len(prompt_log)} prompt(s)"
-            + (f", {len(canary_problems)} problem(s)" if canary_problems else ""),
+            "the prompt log exists",
+            _state(bool(prompt_log)),
+            f"{len(prompt_log)} prompt(s)",
         ),
-        Check("cleanup verified: the namespace is gone", namespace_gone),
-        Check("spend under the cap", spent_usd <= cap_usd, f"${spent_usd:.4f} of ${cap_usd:.2f}"),
+        canary,
+        Check("cleanup verified: the namespace is gone", _state(namespace_gone)),
         Check(
-            "the dry run ran or refused with a reason",
-            bool(dry_run),
-            (dry_run or {}).get("detail", "not attempted"),
+            "spend under the cap",
+            _state(spent_usd <= cap_usd),
+            f"${spent_usd:.4f} of ${cap_usd:.2f}",
         ),
+        dry,
     ]
 
 
 def passed(checks: list[Check]) -> bool:
+    """No failure. `n/a` is not a failure, and not a pass either: it is reported."""
     return all(c.ok for c in checks)
