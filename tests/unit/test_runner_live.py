@@ -250,3 +250,10 @@ def test_the_cli_asks_for_the_context_name_and_refuses_a_wrong_one(monkeypatch, 
     )
     assert missing.exit_code == 3
     assert "type the context name" in missing.output
+
+
+def test_the_cli_never_shows_traceback_locals():
+    """Locals could hold the credential or cluster text; rich must not print them."""
+    import evolv.cli as cli
+
+    assert cli.app.pretty_exceptions_show_locals is False

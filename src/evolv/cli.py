@@ -11,7 +11,12 @@ import typer
 
 from evolv.eval.scoring import summarize
 
-app = typer.Typer(add_completion=False, help="Evolv-SRE: An Evolving SRE Agent for Kubernetes.")
+app = typer.Typer(
+    add_completion=False,
+    help="Evolv-SRE: An Evolving SRE Agent for Kubernetes.",
+    # A traceback's locals could carry the credential or a cluster value.
+    pretty_exceptions_show_locals=False,
+)
 
 EXIT_OK = 0
 EXIT_FAIL = 1
