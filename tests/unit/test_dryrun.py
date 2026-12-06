@@ -1,5 +1,6 @@
 """The dry-run executor: a missing flag must never become a real patch."""
 
+import json
 import subprocess
 
 import pytest
@@ -98,3 +99,20 @@ def test_a_rejected_dry_run_is_not_accepted():
         execute=lambda a: subprocess.CompletedProcess(a, 1, "", "forbidden"),
     )
     assert not result.accepted and result.status == 1 and "forbidden" in result.message
+
+
+def test_the_argv_carries_the_proposal_patch_as_one_argument():
+    from evolv.eval.wire import _dry_argv_for
+
+    patch = [{"op": "replace", "path": "/spec/replicas", "value": 2}]
+    argv = _dry_argv_for("agent-chaos-02-abc", "Deployment", "hog", patch)
+    assert argv[-1] == "--dry-run=server"
+    assert json.loads(argv[argv.index("-p") + 1]) == patch
+    assert "agent-chaos-02-abc" in argv
+
+
+def test_no_proposal_is_not_applicable_rather_than_a_pass():
+    from evolv.eval.wire import dry_run_for
+
+    assert dry_run_for("agent-chaos-02-abc", {})["not_applicable"] is True
+    assert dry_run_for("agent-chaos-02-abc", {"fix": None})["not_applicable"] is True

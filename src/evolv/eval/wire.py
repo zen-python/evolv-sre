@@ -112,22 +112,13 @@ def deps_for(
     record_path: Path,
     recorded: list[RunRecord],
     scenarios: dict[str, dict],
+    state_out: dict | None = None,
 ) -> Deps:
     """Every seam the session needs, bound to the real cluster and the real agent."""
     meter = Meter(caps=caps, model="")
 
     def dry(entry: dict) -> dict | None:
-        try:
-            target = entry.get("target", "")
-            _ns, kind, name = target.split("/")
-            argv = argv_for("agent-chaos", entry["namespace"], kind, name, [])
-        except (ValueError, KeyError) as exc:
-            return {"detail": f"refused: {exc}"}
-        try:
-            result = run_dry(argv, read_version=lambda: "")
-        except Exception as exc:  # a refused or failed dry run is a plumbing answer
-            return {"detail": f"refused: {exc}"}
-        return {"detail": "accepted" if result.accepted else f"rejected: {result.message[:120]}"}
+        return dry_run_for(entry["namespace"], state_out or {})
 
     return Deps(
         preflight=lambda: check_identity(context),
@@ -156,3 +147,31 @@ def _cleanup(context: str, ns: str) -> None:
 
 def _cleanup_run(context: str) -> None:
     cleanup_ns(context, run_id=None, runner=lambda a: kubectl(context, *a[3:]))
+
+
+def _dry_argv_for(namespace: str, kind: str, name: str, patch: list[dict]) -> list[str]:
+    return argv_for("agent-chaos", namespace, kind, name, patch)
+
+
+def dry_run_for(namespace: str, state: dict) -> dict:
+    """A server-side dry run of the run's own proposal, or `not applicable`.
+
+    The argv comes from the structured proposal, never from a display string. A run
+    that proposed no patch has nothing to dry run: that is `not applicable`, not a pass.
+    """
+    from evolv.eval.dryrun import UnsafeCommand
+
+    fix = state.get("fix") or {}
+    patch = fix.get("patch") or []
+    target = fix.get("target") or {}
+    if not patch or not target.get("name"):
+        return {"not_applicable": True, "detail": "no proposal to check"}
+    try:
+        argv = _dry_argv_for(namespace, str(target.get("kind", "")), str(target["name"]), patch)
+    except (UnsafeCommand, KeyError, ValueError) as exc:
+        return {"detail": f"refused: {exc}"}
+    try:
+        result = run_dry(argv, read_version=lambda: "")
+    except Exception as exc:  # a refused or failed dry run is a plumbing answer
+        return {"detail": f"refused: {exc}"}
+    return {"detail": "accepted" if result.accepted else f"rejected: {result.message[:120]}"}
