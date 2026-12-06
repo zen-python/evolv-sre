@@ -72,7 +72,14 @@ def observe(context: str, ns: str, entry: dict) -> dict:
     }
 
 
-def run_agent(context: str, ns: str, entry: dict) -> dict:
+def run_agent(
+    context: str,
+    ns: str,
+    entry: dict,
+    *,
+    meter: Meter | None = None,
+    state_out: dict | None = None,
+) -> dict:
     """The graph, once, against the scenario's target."""
     import asyncio
 
@@ -82,11 +89,15 @@ def run_agent(context: str, ns: str, entry: dict) -> dict:
 
     async def go() -> dict:
         rt = Runtime(context=context)
+        if meter is not None:
+            if not meter.model:
+                meter.model = rt.model
+            rt.meter = meter
         try:
             await rt.connect(context)
             async with open_checkpointer(rt.settings.checkpoints_db) as saver:
                 graph = build_graph(rt, checkpointer=saver)
-                return await graph.ainvoke(
+                out = await graph.ainvoke(
                     {
                         "context": context,
                         "namespace": ns,
@@ -96,6 +107,10 @@ def run_agent(context: str, ns: str, entry: dict) -> dict:
                     {"configurable": {"thread_id": f"live:{ns}"}},
                     durability="sync",
                 )
+                if state_out is not None:
+                    state_out.clear()
+                    state_out.update(out)
+                return out
         finally:
             await rt.close()
 
@@ -127,7 +142,7 @@ def deps_for(
         cleanup=lambda ns: _cleanup(context, ns),
         verify_binding=lambda ns: check_run_binding(context, ns),
         observe=lambda ns, entry: observe(context, ns, entry),
-        run_agent=lambda ns, entry: run_agent(context, ns, entry),
+        run_agent=lambda ns, entry: run_agent(context, ns, entry, meter=meter, state_out=state_out),
         dry_run=dry,
         prompts=lambda: log.read(),
         record=lambda r: _record(r, recorded, record_path),
