@@ -116,6 +116,7 @@ def make_plan(
         model=model,
         seed=seed,
         pricing="known" if model in PRICES else "fallback",
+        features=features or {},
     )
 
 

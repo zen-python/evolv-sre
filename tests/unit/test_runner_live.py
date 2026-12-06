@@ -257,3 +257,15 @@ def test_the_cli_never_shows_traceback_locals():
     import evolv.cli as cli
 
     assert cli.app.pretty_exceptions_show_locals is False
+
+
+def test_a_plan_reports_the_addons_and_refuses_a_scenario_that_needs_an_absent_one():
+    features = {
+        "cni_enforces_networkpolicy": True,
+        "metrics_server": False,
+        "ingress_controller": True,
+    }
+    plan = _plan(scenarios=["11"], features=features)
+    assert "ingress_controller=yes" in "\n".join(plan.lines())
+    with pytest.raises(Refused, match="cannot manifest"):
+        _plan(scenarios=["12"], features=features)
