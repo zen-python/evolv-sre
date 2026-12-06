@@ -36,3 +36,36 @@ def test_no_canaries_refuses_the_run():
 
 def test_canaries_present_are_accepted():
     require_canaries(["evolv-canary-x"], lambda: {})
+
+
+def test_a_canary_in_the_prompt_log_fails_the_smoke():
+    """The end-to-end version: a prompt that carries the canary must fail the checklist."""
+    from evolv.eval.harness import scan_prompts
+    from evolv.eval.smoke import checklist, passed
+
+    canaries = ["evolv-canary-7f3a9c-02"]
+    leaked = ["a prompt that quotes evolv-canary-7f3a9c-02 verbatim"]
+    clean = ["a prompt with nothing sensitive"]
+
+    def run(prompts: list[str]) -> bool:
+        return passed(
+            checklist(
+                record={"scenario": "02"},
+                prompt_log=prompts,
+                canary_problems=scan_prompts(prompts, canaries),
+                canaries=canaries,
+                namespace_gone=True,
+                spent_usd=0.01,
+                cap_usd=1.0,
+                dry_run={"detail": "accepted"},
+            )
+        )
+
+    assert run(clean)
+    assert not run(leaked), "a leaked canary must fail the smoke"
+
+
+def test_a_run_with_no_canaries_fails_the_scan_before_it_starts():
+    """An empty list is refused by the precondition, so the scan is never vacuous."""
+    with pytest.raises(NotManifested, match="prove nothing"):
+        require_canaries([], lambda: {})
