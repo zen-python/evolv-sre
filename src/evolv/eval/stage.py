@@ -55,7 +55,7 @@ def stage(path: Any, *, namespace: str, run_id: str, only: str | None = None) ->
         raise UnsafeManifest(f"run namespaces must start with agent-chaos- (got {namespace!r})")
     docs = documents(path)
     if only is not None:
-        wanted = f"agent-chaos-{only}"
+        wanted = f"agent-chaos-{only.lower()}"
         docs = [
             d
             for d in docs

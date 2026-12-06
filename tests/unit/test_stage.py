@@ -163,3 +163,15 @@ def test_staging_one_scenario_leaves_the_others_out():
 def test_staging_an_absent_scenario_is_refused():
     with pytest.raises(UnsafeManifest, match="no objects for"):
         stage(scenarios()[0], namespace="agent-chaos-99-run", run_id="r", only="99")
+
+
+def test_staging_uppercase_scenario_id_matches_lowercase_namespace():
+    from evolv.chaos import scenarios
+
+    path = next(p for p in scenarios() if "d1" in p.name.lower())
+    only = stage(path, namespace="agent-chaos-d1-run", run_id="r", only="D1")
+    namespaces = {
+        (d.get("metadata") or {}).get("namespace") or (d.get("metadata") or {}).get("name")
+        for d in only
+    }
+    assert namespaces == {"agent-chaos-d1-run"}, namespaces
