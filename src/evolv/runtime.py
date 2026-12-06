@@ -232,6 +232,9 @@ class Runtime:
         from langchain_core.messages import HumanMessage, SystemMessage
 
         messages = [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)]
+        check_before = getattr(self.meter, "check_before_call", None)
+        if check_before is not None:
+            check_before()
         resp = await self._llm.ainvoke(messages)
         before = self.meter.snapshot()
         self.meter.llm(messages, resp)

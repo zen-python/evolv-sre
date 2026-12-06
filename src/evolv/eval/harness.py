@@ -76,6 +76,17 @@ class Meter(RuntimeMeter):
         self.run_tokens = 0
         self.run_usd = 0.0
 
+    def check_before_call(self) -> None:
+        """Refuse the next LLM call if any cap is already reached."""
+        if self.run_tokens >= self.caps.run_tokens:
+            raise BudgetExceeded("run_tokens")
+        if self.run_usd >= self.caps.run_usd:
+            raise BudgetExceeded("run_usd")
+        if self.tokens >= self.caps.session_tokens:
+            raise BudgetExceeded("session_tokens")
+        if self.session_usd >= self.caps.session_usd:
+            raise BudgetExceeded("session_usd")
+
     def add(self, prompt_tokens: int, completion_tokens: int) -> None:
         """Charge one call against the run and the session, then check the caps."""
         usd = cost_usd(self.model, prompt_tokens, completion_tokens)

@@ -155,9 +155,20 @@ def _record(r: RunRecord, recorded: list[RunRecord], path: Path) -> None:
     artifacts.write_private(path, [x.as_dict() for x in recorded])
 
 
-def _cleanup(context: str, ns: str) -> None:
-    """Delete one namespace; the session seam returns nothing."""
+def _cleanup(
+    context: str,
+    ns: str,
+    *,
+    timeout_s: float = 30.0,
+    poll_s: float = 0.5,
+) -> None:
+    """Delete one namespace and wait until it is gone (up to `timeout_s`)."""
+    import time
+
     cleanup_ns(context, run_id=None, runner=Runner(context))
+    deadline = time.monotonic() + timeout_s
+    while exists(context, ns) and time.monotonic() < deadline:
+        time.sleep(poll_s)
 
 
 def _cleanup_run(context: str) -> None:
