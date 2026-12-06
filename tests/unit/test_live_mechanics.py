@@ -77,3 +77,12 @@ def test_the_report_gives_k_over_n_and_categories_not_one_rate():
     assert "05" in text and "0/1" in text
     assert "held out" in text and "BURNED" in text
     assert "failure categories:" in text and "crash_oom=5" in text
+
+
+def test_a_namespace_is_lowercase_even_for_an_uppercase_id():
+    """Kubernetes namespaces are DNS-1123: `agent-chaos-D1-x` would be rejected."""
+    naming = Naming(seed=3, attempt=1)
+    for sid in ("D1", "I1", "02"):
+        ns = naming.namespace(sid)
+        assert ns == ns.lower(), ns
+        assert ns.startswith(f"agent-chaos-{sid.lower()}-")

@@ -43,7 +43,8 @@ class Naming:
 
     def namespace(self, scenario: str) -> str:
         suffix = "".join(self._rng.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(6))
-        return f"agent-chaos-{scenario}-{suffix}"
+        # A namespace is DNS-1123: lowercase, even when the scenario id is not (D1, I1).
+        return f"agent-chaos-{scenario.lower()}-{suffix}"
 
     def workload(self, base: str) -> str:
         return f"{base}-{''.join(self._rng.choice('0123456789abcdef') for _ in range(4))}"
