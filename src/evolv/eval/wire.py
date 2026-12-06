@@ -17,19 +17,17 @@ from evolv.eval.cleanup import cleanup as cleanup_ns
 from evolv.eval.dryrun import argv_for
 from evolv.eval.dryrun import run as run_dry
 from evolv.eval.harness import Meter, RunRecord
+from evolv.eval.kubectl import Runner
 from evolv.eval.preflight import check_identity, check_run_binding
 from evolv.eval.promptlog import PromptLog
 from evolv.eval.session import Deps
 
 
 def kubectl(context: str, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["kubectl", "--context", context, *args],
-        input=stdin,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    """The one kubectl path: the argv shape is checked before anything runs."""
+    from evolv.eval import kubectl as kube
+
+    return kube.run(context, list(args), stdin)
 
 
 def exists(context: str, name: str) -> bool:
@@ -42,7 +40,9 @@ def apply(context: str, manifests: list[dict]) -> None:
     from evolv.eval.stage import apply_all
 
     def run(argv: list[str]):
-        return kubectl(context, *argv[3:], stdin=argv[-1])
+        # The manifest is the last element and goes on stdin only: `from_argv`
+        # separates it, so it can never become a positional argument.
+        return Runner(context)(argv)
 
     apply_all(context, manifests, run=run, cleanup=lambda _applied: _cleanup_run(context))
 
@@ -142,11 +142,11 @@ def _record(r: RunRecord, recorded: list[RunRecord], path: Path) -> None:
 
 def _cleanup(context: str, ns: str) -> None:
     """Delete one namespace; the session seam returns nothing."""
-    cleanup_ns(context, run_id=None, runner=lambda a: kubectl(context, *a[3:]))
+    cleanup_ns(context, run_id=None, runner=Runner(context))
 
 
 def _cleanup_run(context: str) -> None:
-    cleanup_ns(context, run_id=None, runner=lambda a: kubectl(context, *a[3:]))
+    cleanup_ns(context, run_id=None, runner=Runner(context))
 
 
 def _dry_argv_for(namespace: str, kind: str, name: str, patch: list[dict]) -> list[str]:
