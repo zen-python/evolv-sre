@@ -39,3 +39,28 @@ async def test_the_log_file_holds_the_sent_bytes(tmp_path):
         await client.post("https://model.invalid/v1/chat", json={"text": "héllo"})
     raw = (tmp_path / "q.jsonl").read_text()
     assert "h\\u00e9llo" in raw or "héllo" in raw
+
+
+def test_the_model_client_uses_the_injected_transport(tmp_path):
+    """The prompt log is only real if the model client sends through it."""
+    from evolv.graph import llm
+
+    log = PromptLog(tmp_path / "p.jsonl")
+    client = client_for(log, _Echo())
+    try:
+        llm.set_http_client(client)
+        assert llm._http_client() is client, "chat_model would not see the transport"
+    finally:
+        llm.set_http_client(None)
+    assert llm._http_client() is None
+
+
+def test_setting_a_client_clears_the_cached_model():
+    from evolv.graph import llm
+
+    llm.chat_model.cache_clear()
+    llm.set_http_client(object())
+    try:
+        assert llm.chat_model.cache_info().currsize == 0, "a stale model would keep the old client"
+    finally:
+        llm.set_http_client(None)

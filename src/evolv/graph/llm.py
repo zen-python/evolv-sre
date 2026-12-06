@@ -32,7 +32,24 @@ def chat_model() -> Any:
         temperature=s.temperature,
         max_retries=4,
         timeout=120,
+        # A live run injects a recording transport here, so the prompt log is written
+        # from the bytes actually sent rather than from what the agent believes it sent.
+        http_async_client=_http_client(),
     )
+
+
+_HTTP_CLIENT: Any = None
+
+
+def set_http_client(client: Any) -> None:
+    """Install the client every model call uses; None restores the default."""
+    global _HTTP_CLIENT
+    _HTTP_CLIENT = client
+    chat_model.cache_clear()
+
+
+def _http_client() -> Any:
+    return _HTTP_CLIENT
 
 
 def check_egress(llm_egress: str) -> None:

@@ -359,6 +359,12 @@ def live(
         scenarios=by_id,
     )
     canaries = [c for e in chosen_entries for c in (e.get("canaries") or [])]
+    # The prompt log is the transport's: every request the model client makes is
+    # recorded from the bytes sent, and nothing can be sent around it.
+    from evolv.eval.promptlog import client_for as _client_for
+    from evolv.graph import llm as _llm
+
+    _llm.set_http_client(_client_for(log))
     result = run_session(
         deps=deps,
         scenarios=chosen_entries,
@@ -372,6 +378,7 @@ def live(
     )
     if result.aborted and result.aborted.startswith("staging_failed"):
         typer.echo(f"staging failed: {result.aborted}", err=True)
+    _llm.set_http_client(None)
     typer.echo(f"artifacts    {out}")
     for check in result.checks:
         typer.echo(check.line())
