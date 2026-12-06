@@ -76,7 +76,27 @@ def run_session(
                 role_binding(ns),
                 *_stage(entry, ns, run_id),
             )
-            deps.apply(list(manifests))
+            try:
+                deps.apply(list(manifests))
+            except Exception as exc:  # a staging failure is a result, not a traceback
+                deps.cleanup(ns)
+                record = RunRecord(
+                    scenario=sid,
+                    attempt=attempt,
+                    model=deps.meter.model,
+                    tokens=0,
+                    usd=0.0,
+                    steps=0,
+                    status="failed",
+                    category="staging_failed",
+                )
+                deps.record(record)
+                result.records.append(record)
+                result.aborted = f"staging_failed: {str(exc)[:200]}"
+                result.checks = _checks(
+                    deps, record, {}, entry, ns, caps_usd, canaries, canary_scan
+                )
+                return result
             try:
                 # The binding exists now: prove it grants what it should, before a
                 # workload is applied, and clean up if it does not.

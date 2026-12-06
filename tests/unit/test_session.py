@@ -106,3 +106,24 @@ def test_the_checklist_is_printed_by_the_caller():
     deps, _ = _deps()
     _run(deps, on_plan=lines.append)
     assert lines and "02 attempt 1" in lines[0]
+
+
+@pytest.mark.parametrize("fail_at", [0, 1, 2])
+@pytest.mark.parametrize("label", ["first", "middle", "last"])
+def test_a_staging_failure_records_a_run_and_cleans_up(tmp_path, fail_at, label):
+    """Wherever the apply fails, the run ends with a record and no namespace."""
+    applied: list[str] = []
+
+    def apply(manifests):
+        for i, m in enumerate(manifests):
+            if i == fail_at:
+                raise RuntimeError(f"apply failed at {label} manifest")
+            applied.append(m["metadata"]["name"])
+
+    deps, trace = _deps(apply=apply)
+    result = _run(deps)
+    assert result.aborted and result.aborted.startswith("staging_failed")
+    assert result.records and result.records[0].category == "staging_failed"
+    assert not result.ok, "a staging failure is not a passing smoke"
+    assert any(t.startswith("cleanup:") for t in trace), "cleanup ran"
+    assert any(t.startswith("record:02") for t in trace), "a record was written"

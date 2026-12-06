@@ -365,6 +365,8 @@ def live(
         attempts=session_plan.runs,
         on_plan=lambda line: typer.echo(line),
     )
+    if result.aborted and result.aborted.startswith("staging_failed"):
+        typer.echo(f"staging failed: {result.aborted}", err=True)
     typer.echo(f"artifacts    {out}")
     for check in result.checks:
         typer.echo(check.line())
