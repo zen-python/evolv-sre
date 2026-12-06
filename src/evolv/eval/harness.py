@@ -20,6 +20,9 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
+
+from evolv.graph.meter import Meter as RuntimeMeter
 
 # USD per million tokens, per model. A model not listed is priced at the highest known
 # rate, so an unknown model can only stop a run earlier, never spend more.
@@ -57,13 +60,15 @@ def cost_usd(model: str, prompt_tokens: int, completion_tokens: int) -> float:
 
 
 @dataclass
-class Meter:
-    """Token and cost accounting for one session, with the caps enforced on add."""
+class Meter(RuntimeMeter):
+    """The runtime's meter, with the session's hard caps enforced on every call.
+
+    There is one meter: `graph/meter.py` owns what was spent, and this subclass adds the
+    caps a live session must not exceed. Sharing the class is what lets `Runtime.llm_json`
+    feed the session's accounting instead of a private copy.
+    """
 
     caps: Caps = field(default_factory=Caps)
-    model: str = "unknown"
-    session_tokens: int = 0
-    session_usd: float = 0.0
     run_tokens: int = 0
     run_usd: float = 0.0
 
@@ -72,20 +77,35 @@ class Meter:
         self.run_usd = 0.0
 
     def add(self, prompt_tokens: int, completion_tokens: int) -> None:
-        tokens = prompt_tokens + completion_tokens
+        """Charge one call against the run and the session, then check the caps."""
         usd = cost_usd(self.model, prompt_tokens, completion_tokens)
-        self.run_tokens += tokens
+        self.prompt_tokens += prompt_tokens
+        self.completion_tokens += completion_tokens
+        self.run_tokens += prompt_tokens + completion_tokens
         self.run_usd += usd
-        self.session_tokens += tokens
-        self.session_usd += usd
+        self._usd += usd
         if self.run_tokens > self.caps.run_tokens:
             raise BudgetExceeded("run_tokens")
         if self.run_usd > self.caps.run_usd:
             raise BudgetExceeded("run_usd")
-        if self.session_tokens > self.caps.session_tokens:
+        if self.tokens > self.caps.session_tokens:
             raise BudgetExceeded("session_tokens")
         if self.session_usd > self.caps.session_usd:
             raise BudgetExceeded("session_usd")
+
+    @property
+    def session_tokens(self) -> int:
+        return self.tokens
+
+    @property
+    def session_usd(self) -> float:
+        return self._usd
+
+    def llm(self, messages: Any, response: Any) -> None:
+        """The runtime's accounting, plus the cap check."""
+        before = self.tokens
+        super().llm(messages, response)
+        self.add(0, self.tokens - before) if self.tokens > before else None
 
 
 @dataclass

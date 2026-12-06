@@ -164,3 +164,21 @@ def test_a_cost_cap_abort_still_records_a_run_and_cleans_up():
     assert rec.category == "budget_exceeded:run_usd" and rec.status == "aborted"
     assert meter.session_usd > 0, "the spend counts toward the session cap"
     assert meter.session_tokens > 0
+
+
+def test_the_session_meter_is_the_runtime_meter():
+    """One class: `Runtime.llm_json` feeds the session's accounting, not a copy."""
+    from evolv.graph.meter import Meter as RuntimeMeter
+
+    assert issubclass(Meter, RuntimeMeter), "the harness meter must be the runtime's"
+
+
+def test_a_call_charged_through_the_runtime_meter_counts_against_the_caps():
+    meter = Meter(caps=Caps(run_tokens=100), model="gpt-6-luna")
+    meter.start_run()
+
+    class _Resp:
+        content = "ok"
+
+    meter.llm(["a" * 400], _Resp())  # ~100 prompt tokens by the estimate
+    assert meter.session_tokens > 0 and meter.session_usd > 0
