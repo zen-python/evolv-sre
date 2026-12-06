@@ -247,7 +247,8 @@ def _extract_json(text: str) -> dict:
     if text.startswith("```"):
         text = text.split("```")[1]
         text = text.removeprefix("json").strip()
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end < 0:
+    start = text.find("{")
+    if start < 0:
         raise ValueError(f"model returned no JSON object: {text[:200]}")
-    return json.loads(text[start : end + 1])
+    obj, _ = json.JSONDecoder().raw_decode(text, start)
+    return obj
