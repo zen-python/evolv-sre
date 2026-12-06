@@ -8,7 +8,7 @@ import yaml
 from evolv.chaos import scenarios
 from evolv.eval.cleanup import LABEL, may_delete
 from evolv.eval.precondition import NotManifested, wait_for
-from evolv.eval.stage import UnsafeManifest, apply_all, stage
+from evolv.eval.stage import UnsafeManifest, apply_all, documents, stage
 
 
 @pytest.mark.parametrize("path", scenarios(), ids=[p.name for p in scenarios()])
@@ -135,3 +135,31 @@ def test_polling_times_out_with_the_concrete_observation():
 
 def test_no_expected_keys_means_no_waiting():
     assert wait_for(lambda: {"a": 1}, {}).ok
+
+
+def test_staging_one_scenario_leaves_the_others_out():
+    """A file holds four scenarios; a run for 03 must not apply 01, 02 and 04."""
+    from evolv.chaos import expected, scenarios
+
+    entry = next(e for e in expected() if str(e["id"]) == "03")
+    path = next(
+        p
+        for p in scenarios()
+        if any(
+            d.get("kind") == "Namespace" and d["metadata"]["name"] == entry["namespace"]
+            for d in documents(p)
+        )
+    )
+    everything = stage(path, namespace="agent-chaos-03-run", run_id="r")
+    only = stage(path, namespace="agent-chaos-03-run", run_id="r", only="03")
+    assert len(only) < len(everything), "the file holds more than one scenario"
+    namespaces = {
+        (d.get("metadata") or {}).get("namespace") or (d.get("metadata") or {}).get("name")
+        for d in only
+    }
+    assert namespaces == {"agent-chaos-03-run"}, namespaces
+
+
+def test_staging_an_absent_scenario_is_refused():
+    with pytest.raises(UnsafeManifest, match="no objects for"):
+        stage(scenarios()[0], namespace="agent-chaos-99-run", run_id="r", only="99")

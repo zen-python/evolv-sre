@@ -44,12 +44,28 @@ def documents(path: Any) -> list[dict]:
     return [d for d in yaml.safe_load_all(path.read_text()) if d]
 
 
-def stage(path: Any, *, namespace: str, run_id: str) -> list[dict]:
-    """The scenario's objects, renamed for this run and proven safe."""
+def stage(path: Any, *, namespace: str, run_id: str, only: str | None = None) -> list[dict]:
+    """The scenario's objects, renamed for this run and proven safe.
+
+    A file holds several scenarios, so `only` names the one to stage: without it a
+    run for scenario 03 would also apply 01, 02 and 04 into its namespace, and the
+    triage snapshot would diagnose the wrong workload.
+    """
     if not namespace.startswith("agent-chaos-"):
         raise UnsafeManifest(f"run namespaces must start with agent-chaos- (got {namespace!r})")
+    docs = documents(path)
+    if only is not None:
+        wanted = f"agent-chaos-{only}"
+        docs = [
+            d
+            for d in docs
+            if (d.get("kind") == "Namespace" and d["metadata"]["name"] == wanted)
+            or (d.get("kind") != "Namespace" and d["metadata"].get("namespace") == wanted)
+        ]
+        if not docs:
+            raise UnsafeManifest(f"{path} has no objects for {wanted}")
     out: list[dict] = []
-    for doc in documents(path):
+    for doc in docs:
         obj = copy.deepcopy(doc)
         kind = str(obj.get("kind", ""))
         meta = obj.setdefault("metadata", {})

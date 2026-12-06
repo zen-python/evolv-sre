@@ -13,3 +13,6 @@ dist/
 # live-run artifacts (cluster text; see src/evolv/eval/artifacts.py)
 .evolv/
 runs/
+
+# run output (a postmortem from a live run, not source)
+postmortem.md

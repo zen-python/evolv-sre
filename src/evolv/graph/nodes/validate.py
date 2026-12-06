@@ -23,6 +23,10 @@ Return JSON only, matching this schema:
  "rollback_note": "...", "follow_ups": ["..."], "tools_used": ["..."]}}
 Every claim must cite an existing evidence id. If the workload is healthy, use cls
 "healthy" and an empty suggested_fix description of "none: no fault found".
+
+Classify by what the workload is doing, not by the mechanism behind it: a Deployment
+whose rollout is stuck is `rollout_stuck` even when a bad image tag is why, and an
+image that will not pull on a healthy rollout is `image_pull`.
 """
 
 

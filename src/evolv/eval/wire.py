@@ -65,8 +65,12 @@ def observe(context: str, ns: str, entry: dict) -> dict:
     pvcs = (json.loads(proc.stdout or "{}").get("items") or []) if proc.returncode == 0 else []
     proc = kubectl(context, "get", "endpoints", "-n", ns, "-o", "json")
     eps = (json.loads(proc.stdout or "{}").get("items") or []) if proc.returncode == 0 else []
-    endpoints_empty = all(
-        not any(s.get("addresses") for s in (ep.get("subsets") or [])) for ep in eps
+    # The scenario's own Service, not every Endpoints object in the namespace: a
+    # namespace with two Services would otherwise be judged on the wrong one.
+    wanted = entry.get("target", "").split("/")[-1]
+    ours = [ep for ep in eps if (ep.get("metadata") or {}).get("name") == wanted] or eps
+    endpoints_empty = bool(ours) and all(
+        not any(s.get("addresses") for s in (ep.get("subsets") or [])) for ep in ours
     )
     proc = kubectl(context, "get", "deployments", "-n", ns, "-o", "json")
     deps_list = (json.loads(proc.stdout or "{}").get("items") or []) if proc.returncode == 0 else []

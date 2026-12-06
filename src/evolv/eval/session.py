@@ -199,5 +199,6 @@ def _stage(entry: dict, ns: str, run_id: str) -> list[dict]:
             for d in documents(path)
             if d.get("kind") == "Namespace"
         ):
-            return stage(path, namespace=ns, run_id=run_id)
+            # A file holds several scenarios: stage only this one.
+            return stage(path, namespace=ns, run_id=run_id, only=str(entry["id"]))
     raise RuntimeError(f"no scenario file declares namespace {wanted!r}")
