@@ -134,3 +134,21 @@ def test_the_dryrun_namespace_is_the_one_persistent_grant():
     runner = lambda a: subprocess.CompletedProcess(a, 0, "", "")  # noqa: E731
     assert leftovers("agent-lab", runner=runner) == []
     assert DRYRUN_NAMESPACE == "agent-chaos-dryrun"
+
+
+def test_the_patcher_role_is_one_api_group_per_rule():
+    """A cross product of groups makes `can-i` list resources that do not exist."""
+    import pathlib
+
+    import yaml
+
+    path = pathlib.Path(__file__).parents[2] / "deploy" / "rbac" / "chaos-scoped.yaml"
+    docs = [d for d in yaml.safe_load_all(path.read_text()) if d]
+    role = next(d for d in docs if d["kind"] == "ClusterRole")
+    for rule in role["rules"]:
+        assert len(rule["apiGroups"]) == 1, rule["apiGroups"]
+        assert set(rule["verbs"]) <= {"get", "patch"}, rule["verbs"]
+        assert "secrets" not in rule["resources"]
+        assert "*" not in rule["resources"]
+    covered = {r for rule in role["rules"] for r in rule["resources"]}
+    assert {"pods", "deployments", "services"} <= covered

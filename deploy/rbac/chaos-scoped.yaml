@@ -20,21 +20,22 @@ kind: ClusterRole
 metadata:
   name: evolv-dryrun-patcher
 rules:
-  - apiGroups: ["", apps, batch, autoscaling, networking.k8s.io]
-    resources:
-      [
-        pods,
-        deployments,
-        statefulsets,
-        daemonsets,
-        replicasets,
-        jobs,
-        cronjobs,
-        services,
-        ingresses,
-        networkpolicies,
-        horizontalpodautoscalers,
-      ]
+  # One rule per API group, listing only that group's resources: a reviewer reads the
+  # grant at a glance, and nothing is implied by a cross product of groups.
+  - apiGroups: [""]
+    resources: [pods, services]
+    verbs: [patch, get]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets, replicasets]
+    verbs: [patch, get]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [patch, get]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [patch, get]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, networkpolicies]
     verbs: [patch, get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

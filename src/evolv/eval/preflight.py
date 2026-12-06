@@ -23,9 +23,12 @@ CHECKS: tuple[tuple[str, str, str, bool], ...] = (
     ("patch", "deployments.apps", "kube-system", False),
     ("patch", "pods", "default", False),
     ("get", "secrets", "default", False),
-    ("list", "secrets", "agent-chaos-01", False),
-    ("create", "deployments.apps", "agent-chaos-01", False),
-    ("delete", "deployments.apps", "agent-chaos-01", False),
+    # These must be denied where the grant is, or they would pass merely because the
+    # namespace has no binding: a widened role would go unnoticed.
+    ("get", "secrets", DRYRUN_NAMESPACE, False),
+    ("list", "secrets", DRYRUN_NAMESPACE, False),
+    ("create", "deployments.apps", DRYRUN_NAMESPACE, False),
+    ("delete", "deployments.apps", DRYRUN_NAMESPACE, False),
 )
 
 
@@ -107,6 +110,27 @@ def check_run_binding(context: str, namespace: str, run: Any = None) -> list[Ide
         ),
         IdentityCheck(
             "get", "secrets", namespace, False, _can_i(runner, context, "get", "secrets", namespace)
+        ),
+        IdentityCheck(
+            "list",
+            "secrets",
+            namespace,
+            False,
+            _can_i(runner, context, "list", "secrets", namespace),
+        ),
+        IdentityCheck(
+            "create",
+            "deployments.apps",
+            namespace,
+            False,
+            _can_i(runner, context, "create", "deployments.apps", namespace),
+        ),
+        IdentityCheck(
+            "delete",
+            "deployments.apps",
+            namespace,
+            False,
+            _can_i(runner, context, "delete", "deployments.apps", namespace),
         ),
     ]
     bad = [c.describe() for c in checks if not c.ok]
