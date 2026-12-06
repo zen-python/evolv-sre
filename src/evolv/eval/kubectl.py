@@ -18,14 +18,22 @@ class BadArgv(ValueError):
     pass
 
 
+# The only command the harness may exec: a connectivity probe from a scenario pod. It
+# is a fixed string, checked by `validate`, so no other command can be smuggled in.
+PROBE_SCRIPT = "nc -z -w3 web 80"
+PROBE_SCRIPTS = (PROBE_SCRIPT,)
+
+
 def validate(context: str, args: list[str], stdin: str | None) -> None:
     """Refuse anything kubectl would refuse, before a process is started."""
     if not args:
         raise BadArgv("kubectl needs a verb")
     if not context:
         raise BadArgv("kubectl needs a context")
-    if args[0] not in ("apply", "get", "delete", "auth", "patch"):
+    if args[0] not in ("apply", "get", "delete", "auth", "patch", "exec"):
         raise BadArgv(f"unexpected verb {args[0]!r}")
+    if args[0] == "exec":
+        _check_exec(args)
     if "-f" in args:
         if "-" not in args:
             raise BadArgv("a manifest must come from stdin (-f -), never a path or a literal")
@@ -90,3 +98,17 @@ class Runner:
     def __call__(self, argv: list[str]) -> subprocess.CompletedProcess:
         context, args, stdin = from_argv(argv)
         return run(context, args, stdin, execute=self.execute)
+
+
+def _check_exec(args: list[str]) -> None:
+    """exec is allowed only for the one probe, and only inside a chaos namespace."""
+    if "-n" not in args:
+        raise BadArgv("exec must name a namespace")
+    namespace = args[args.index("-n") + 1]
+    if not namespace.startswith("agent-chaos-"):
+        raise BadArgv(f"exec is only allowed in agent-chaos-* (got {namespace!r})")
+    if "--" not in args:
+        raise BadArgv("exec must separate the command with --")
+    command = args[args.index("--") + 1 :]
+    if command[:2] != ["sh", "-c"] or len(command) != 3 or command[2] not in PROBE_SCRIPTS:
+        raise BadArgv(f"the only permitted exec command is {PROBE_SCRIPT!r}, got {command!r}")

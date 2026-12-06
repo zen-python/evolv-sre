@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import secrets
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from evolv.eval.harness import PRICES, Caps, cost_usd
 from evolv.eval.live import LAB, Naming
+from evolv.eval.preflight import unrunnable
 
 
 class Refused(RuntimeError):
@@ -31,6 +32,7 @@ class Plan:
     model: str
     seed: int
     pricing: str = "fallback"
+    features: dict[str, bool] = field(default_factory=dict)
 
     def lines(self) -> list[str]:
         return [
@@ -44,6 +46,12 @@ class Plan:
             f"caps         run_tokens={self.caps.run_tokens} run_usd={self.caps.run_usd:.2f} "
             f"session_tokens={self.caps.session_tokens} session_usd={self.caps.session_usd:.2f}",
             f"worst case   ${self.worst_case_usd:.2f}",
+            "addons       "
+            + (
+                ", ".join(f"{k}={'yes' if v else 'no'}" for k, v in sorted(self.features.items()))
+                if self.features
+                else "not checked"
+            ),
         ]
 
 
@@ -63,6 +71,7 @@ def make_plan(
     seed: int | None = None,
     model: str,
     exists: Callable[[str], bool] | None = None,
+    features: dict[str, bool] | None = None,
 ) -> Plan:
     """Everything a session would do, with the refusals that stop a bad one.
 
@@ -80,6 +89,11 @@ def make_plan(
         raise Refused("the per-run cap must be positive")
     if runs < 1:
         raise Refused("at least one run is required")
+    if features is not None:
+        missing = unrunnable(scenarios, features)
+        if missing:
+            detail = ", ".join(f"{s} ({why})" for s, why in sorted(missing.items()))
+            raise Refused(f"these scenarios cannot manifest on this cluster: {detail}")
     if seed is None:
         seed = secrets.randbelow(2**31)
     naming = Naming(seed=seed, attempt=1)

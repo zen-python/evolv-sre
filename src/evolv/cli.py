@@ -272,7 +272,12 @@ def live(
 ) -> None:
     """Plan or run a live validation session against the lab. Never touches another cluster."""
     from evolv.eval.live import commit_of, verify_cluster
-    from evolv.eval.preflight import IdentityTooBroad, check_identity, check_reader
+    from evolv.eval.preflight import (
+        IdentityTooBroad,
+        check_identity,
+        check_reader,
+        cluster_features,
+    )
     from evolv.eval.runner_live import Refused, make_plan, parse_caps
     from evolv.eval.runner_live import confirm as require_confirmation
     from evolv.runtime import Runtime
@@ -314,6 +319,7 @@ def live(
             runs=runs,
             seed=seed,
             model=rt.model,
+            features=cluster_features(ctx),
         )
     except Refused as exc:
         typer.echo(f"refused: {exc}", err=True)

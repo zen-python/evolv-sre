@@ -184,3 +184,69 @@ def check_reader(context: str, run: Any = None) -> list[IdentityCheck]:
     if bad:
         raise IdentityTooBroad("the read-only identity is not read-only: " + "; ".join(bad))
     return results
+
+
+# Scenario → the cluster feature its fault needs to manifest at all. A scenario whose
+# precondition cannot be satisfied is not a failure of the agent, so it must be known
+# before the session starts, not discovered after a timeout.
+NEEDS: dict[str, str] = {
+    "06": "cni_enforces_networkpolicy",
+    "11": "ingress_controller",
+    "12": "metrics_server",
+}
+
+
+def _has(context: str, run: Any, argv: list[str]) -> bool:
+    return getattr(run(["kubectl", "--context", context, *argv]), "returncode", 1) == 0
+
+
+def cluster_features(context: str, run: Any = None) -> dict[str, bool]:
+    """The addons some scenarios cannot do without."""
+    runner = run or (lambda a: subprocess.run(a, capture_output=True, text=True, check=False))
+    calico = run_stdout(
+        runner,
+        [
+            "kubectl",
+            "--context",
+            context,
+            "get",
+            "pods",
+            "-n",
+            "kube-system",
+            "-l",
+            "k8s-app=calico-node",
+            "-o",
+            "name",
+        ],
+    )
+    available = run_stdout(
+        runner,
+        [
+            "kubectl",
+            "--context",
+            context,
+            "get",
+            "apiservice",
+            "v1beta1.metrics.k8s.io",
+            "-o",
+            "jsonpath={.status.conditions[?(@.type=='Available')].status}",
+        ],
+    )
+    return {
+        "cni_enforces_networkpolicy": bool(calico.strip()),
+        "metrics_server": available.strip() == "True",
+        "ingress_controller": _has(context, runner, ["get", "ingressclass", "-o", "name"]),
+    }
+
+
+def run_stdout(run: Any, argv: list[str]) -> str:
+    return getattr(run(argv), "stdout", "") or ""
+
+
+def unrunnable(scenarios: list[str], features: dict[str, bool]) -> dict[str, str]:
+    """The scenarios whose need is absent, with the reason, so they are not silently run."""
+    return {
+        s: f"needs {NEEDS[s]}"
+        for s in scenarios
+        if s in NEEDS and not features.get(NEEDS[s], False)
+    }

@@ -17,7 +17,7 @@ from evolv.eval.cleanup import cleanup as cleanup_ns
 from evolv.eval.dryrun import argv_for
 from evolv.eval.dryrun import run as run_dry
 from evolv.eval.harness import Meter, RunRecord
-from evolv.eval.kubectl import Runner
+from evolv.eval.kubectl import PROBE_SCRIPT, Runner
 from evolv.eval.preflight import check_identity, check_run_binding
 from evolv.eval.promptlog import PromptLog
 from evolv.eval.session import Deps
@@ -47,12 +47,16 @@ def apply(context: str, manifests: list[dict]) -> None:
     apply_all(context, manifests, run=run, cleanup=lambda _applied: _cleanup_run(context))
 
 
-def observe(context: str, ns: str, entry: dict) -> dict:
-    """What the cluster shows for the scenario's precondition."""
+def _items(context: str, ns: str, resource: str) -> list[dict]:
     import json
 
-    proc = kubectl(context, "get", "pods", "-n", ns, "-o", "json")
-    items = (json.loads(proc.stdout or "{}").get("items") or []) if proc.returncode == 0 else []
+    proc = kubectl(context, "get", resource, "-n", ns, "-o", "json")
+    if proc.returncode != 0:
+        return []
+    return json.loads(proc.stdout or "{}").get("items") or []
+
+
+def _pods(entry: dict, items: list[dict]) -> dict:
     waiting = reason = ""
     for pod in items:
         for status in (pod.get("status") or {}).get("containerStatuses") or []:
@@ -61,33 +65,87 @@ def observe(context: str, ns: str, entry: dict) -> dict:
             )
             last = (status.get("lastState") or {}).get("terminated") or {}
             reason = reason or last.get("reason", "")
-    proc = kubectl(context, "get", "pvc", "-n", ns, "-o", "json")
-    pvcs = (json.loads(proc.stdout or "{}").get("items") or []) if proc.returncode == 0 else []
-    proc = kubectl(context, "get", "endpoints", "-n", ns, "-o", "json")
-    eps = (json.loads(proc.stdout or "{}").get("items") or []) if proc.returncode == 0 else []
-    # The scenario's own Service, not every Endpoints object in the namespace: a
-    # namespace with two Services would otherwise be judged on the wrong one.
-    wanted = entry.get("target", "").split("/")[-1]
-    ours = [ep for ep in eps if (ep.get("metadata") or {}).get("name") == wanted] or eps
-    endpoints_empty = bool(ours) and all(
-        not any(s.get("addresses") for s in (ep.get("subsets") or [])) for ep in ours
-    )
-    proc = kubectl(context, "get", "deployments", "-n", ns, "-o", "json")
-    deps_list = (json.loads(proc.stdout or "{}").get("items") or []) if proc.returncode == 0 else []
-    condition = ""
-    for d in deps_list:
-        for c in (d.get("status") or {}).get("conditions") or []:
-            if c.get("reason") == "ProgressDeadlineExceeded":
-                condition = "ProgressDeadlineExceeded"
     return {
         "waiting_reason": waiting,
         "terminated_reason": reason,
         "pod_phase": (items[0].get("status") or {}).get("phase", "") if items else "",
-        "pvc_phase": (pvcs[0].get("status") or {}).get("phase", "") if pvcs else "",
-        "endpoints_empty": endpoints_empty,
-        "condition": condition,
-        "ready_replicas": 0,
     }
+
+
+def _endpoints(entry: dict, items: list[dict]) -> dict:
+    # The scenario's own Service, not every Endpoints object in the namespace: a
+    # namespace with two Services would otherwise be judged on the wrong one.
+    wanted = entry.get("target", "").split("/")[-1]
+    ours = [ep for ep in items if (ep.get("metadata") or {}).get("name") == wanted] or items
+    return {
+        "endpoints_empty": bool(ours)
+        and all(not any(s.get("addresses") for s in (ep.get("subsets") or [])) for ep in ours)
+    }
+
+
+def _rollout(items: list[dict]) -> dict:
+    condition = ""
+    for deployment in items:
+        for c in (deployment.get("status") or {}).get("conditions") or []:
+            if c.get("reason") == "ProgressDeadlineExceeded":
+                condition = "ProgressDeadlineExceeded"
+    return {"condition": condition}
+
+
+def _policy_enforced(context: str, ns: str) -> dict:
+    """The deny is in force: the web pods are ready, and the client cannot reach them.
+
+    A NetworkPolicy object existing is not the same as it being enforced. This asks the
+    cluster: a pod in the scenario's own client Deployment tries the Service, and only a
+    refused connection counts. The exec is confined to `agent-chaos-*` and to the one
+    probe in `kubectl.PROBE_SCRIPTS`.
+    """
+    from evolv.eval.observation import ready_replicas
+
+    deployments = _items(context, ns, "deployments")
+    web = next((d for d in deployments if (d.get("metadata") or {}).get("name") == "web"), {})
+    if ready_replicas(web) < 1:
+        return {"policy_enforced": False, "policy_detail": "the web pods are not ready yet"}
+    proc = kubectl(context, "exec", "-n", ns, "deploy/client", "--", "sh", "-c", PROBE_SCRIPT)
+    if proc.returncode != 0 and "not found" in (proc.stderr or ""):
+        return {"policy_enforced": False, "policy_detail": "no client pod to probe from"}
+    return {
+        "policy_enforced": proc.returncode != 0,
+        "policy_detail": (proc.stderr or proc.stdout or "").strip()[:120],
+    }
+
+
+def observe(context: str, ns: str, entry: dict) -> dict:
+    """What the cluster shows for the precondition this scenario declares.
+
+    Only the keys the precondition names are computed: a poll that asks about an
+    ImagePullBackOff should not also read Ingresses and HorizontalPodAutoscalers.
+    """
+    from evolv.eval.observation import hpa_condition, ingress_backend_problem
+
+    wanted = set(entry.get("precondition") or {})
+    out: dict = {}
+    if wanted & {"waiting_reason", "terminated_reason", "pod_phase"}:
+        out |= _pods(entry, _items(context, ns, "pods"))
+    if "pvc_phase" in wanted:
+        pvcs = _items(context, ns, "pvc")
+        out["pvc_phase"] = (pvcs[0].get("status") or {}).get("phase", "") if pvcs else ""
+    if "endpoints_empty" in wanted:
+        out |= _endpoints(entry, _items(context, ns, "endpoints"))
+    if "condition" in wanted:
+        out |= _rollout(_items(context, ns, "deployments"))
+    if "ingress_backend_missing" in wanted:
+        problem = ingress_backend_problem(
+            _items(context, ns, "ingresses"),
+            _items(context, ns, "services"),
+            _items(context, ns, "endpoints"),
+        )
+        out |= {"ingress_backend_missing": bool(problem), "ingress_detail": problem}
+    if "hpa_condition" in wanted:
+        out["hpa_condition"] = hpa_condition(_items(context, ns, "horizontalpodautoscalers"))
+    if "policy_enforced" in wanted:
+        out |= _policy_enforced(context, ns)
+    return out
 
 
 def run_agent(

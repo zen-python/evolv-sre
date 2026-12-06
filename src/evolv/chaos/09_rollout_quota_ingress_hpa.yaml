@@ -119,8 +119,11 @@ spec:
                 name: web
                 port: { number: 8080 }
 ---
-# 12 HPA cannot compute metrics: without metrics-server every sample reads
-# <unknown> and the HPA reports FailedGetResourceMetric.
+# 12 HPA cannot compute a percentage: the pods declare no CPU request, so a
+# Resource-metric target has nothing to divide by and ScalingActive reports
+# FailedGetResourceMetric ("missing request for cpu"). Unlike a missing
+# metrics-server, this fails with the addon installed, which is what a real
+# cluster looks like.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -145,8 +148,7 @@ spec:
         - name: web
           image: busybox:1.36.1
           command: ["sh", "-c", "sleep 3600"]
-          resources:
-            requests: { cpu: 100m }
+          # No `resources.requests`: this is the fault, not an oversight.
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
