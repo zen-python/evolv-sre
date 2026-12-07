@@ -54,7 +54,17 @@ class Caps:
     session_usd: float = 10.00
 
 
-def cost_usd(model: str, prompt_tokens: int, completion_tokens: int) -> float:
+def cost_usd(
+    model: str, prompt_tokens: int, completion_tokens: int, *, local: bool = False
+) -> float:
+    """What a call cost. A model served on this machine costs nothing to call.
+
+    Pricing an unknown model at the fallback rate is right for a hosted model whose
+    price we do not know, and wrong for a local one: it would charge a free run until
+    its money cap fired, and record a spend that never happened.
+    """
+    if local:
+        return 0.0
     inp, out = PRICES.get(model, DEFAULT_PRICE)
     return (prompt_tokens / 1e6) * inp + (completion_tokens / 1e6) * out
 
@@ -71,6 +81,7 @@ class Meter(RuntimeMeter):
     caps: Caps = field(default_factory=Caps)
     run_tokens: int = 0
     run_usd: float = 0.0
+    local: bool = False
 
     def start_run(self) -> None:
         self.run_tokens = 0
@@ -78,7 +89,9 @@ class Meter(RuntimeMeter):
 
     def check_before_call(self, prompt_tokens: int = 0) -> None:
         """Refuse the next LLM call if current or projected prompt spend exceeds any cap."""
-        projected_usd = cost_usd(self.model, prompt_tokens, 0) if prompt_tokens > 0 else 0.0
+        projected_usd = (
+            cost_usd(self.model, prompt_tokens, 0, local=self.local) if prompt_tokens > 0 else 0.0
+        )
         if self.run_tokens >= self.caps.run_tokens or (
             self.run_tokens + prompt_tokens > self.caps.run_tokens
         ):
@@ -96,7 +109,7 @@ class Meter(RuntimeMeter):
 
     def add(self, prompt_tokens: int, completion_tokens: int) -> None:
         """Charge one call against the run and the session, then check the caps."""
-        usd = cost_usd(self.model, prompt_tokens, completion_tokens)
+        usd = cost_usd(self.model, prompt_tokens, completion_tokens, local=self.local)
         self.prompt_tokens += prompt_tokens
         self.completion_tokens += completion_tokens
         self.run_tokens += prompt_tokens + completion_tokens

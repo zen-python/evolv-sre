@@ -206,7 +206,9 @@ def deps_for(
     state_out: dict | None = None,
 ) -> Deps:
     """Every seam the session needs, bound to the real cluster and the real agent."""
-    meter = Meter(caps=caps, model="")
+    from evolv.config import settings
+
+    meter = Meter(caps=caps, model="", local=settings().local_endpoint)
 
     def dry(entry: dict) -> dict | None:
         return dry_run_for(entry["namespace"], state_out or {})

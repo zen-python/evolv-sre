@@ -33,6 +33,8 @@ class Plan:
     seed: int
     pricing: str = "fallback"
     features: dict[str, bool] = field(default_factory=dict)
+    local: bool = False
+    caps_defaulted: bool = False
 
     def lines(self) -> list[str]:
         return [
@@ -44,7 +46,8 @@ class Plan:
             f"scenarios    {', '.join(self.scenarios)} ({self.runs} run(s) each)",
             f"namespaces   {', '.join(self.namespaces)}",
             f"caps         run_tokens={self.caps.run_tokens} run_usd={self.caps.run_usd:.2f} "
-            f"session_tokens={self.caps.session_tokens} session_usd={self.caps.session_usd:.2f}",
+            f"session_tokens={self.caps.session_tokens} session_usd={self.caps.session_usd:.2f}"
+            + (" (token caps only: the endpoint is local and free)" if self.local else ""),
             f"worst case   ${self.worst_case_usd:.2f}",
             "addons       "
             + (
@@ -72,6 +75,7 @@ def make_plan(
     model: str,
     exists: Callable[[str], bool] | None = None,
     features: dict[str, bool] | None = None,
+    local: bool = False,
 ) -> Plan:
     """Everything a session would do, with the refusals that stop a bad one.
 
@@ -82,11 +86,20 @@ def make_plan(
     if context != LAB:
         raise Refused(f"live validation runs only against {LAB!r}, got {context!r}")
     if caps is None:
-        raise Refused("a session cap is required: pass --caps with run and session limits")
-    if caps.session_usd <= 0 or caps.session_tokens <= 0:
-        raise Refused("the session cap must be positive")
-    if caps.run_usd <= 0 or caps.run_tokens <= 0:
-        raise Refused("the per-run cap must be positive")
+        if not local:
+            raise Refused("a session cap is required: pass --caps with run and session limits")
+        # A local endpoint is free, so money is not the risk; time is. Bound the tokens
+        # and say so, rather than refusing a run that cannot cost anything.
+        caps = Caps(run_usd=0.0, session_usd=0.0)
+        defaults = True
+    else:
+        defaults = False
+    if caps.session_tokens <= 0:
+        raise Refused("the session token cap must be positive")
+    if caps.run_tokens <= 0:
+        raise Refused("the per-run token cap must be positive")
+    if not local and (caps.session_usd <= 0 or caps.run_usd <= 0):
+        raise Refused("a paid model needs a positive money cap")
     if runs < 1:
         raise Refused("at least one run is required")
     if features is not None:
@@ -115,8 +128,10 @@ def make_plan(
         worst_case_usd=worst_case(caps, runs * len(scenarios)),
         model=model,
         seed=seed,
-        pricing="known" if model in PRICES else "fallback",
+        pricing="local (free)" if local else ("known" if model in PRICES else "fallback"),
         features=features or {},
+        local=local,
+        caps_defaulted=defaults,
     )
 
 

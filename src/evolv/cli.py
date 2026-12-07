@@ -271,6 +271,7 @@ def live(
     yes: bool = typer.Option(False, "--yes", help="skip the typed confirmation"),
 ) -> None:
     """Plan or run a live validation session against the lab. Never touches another cluster."""
+    from evolv.config import settings
     from evolv.eval.live import commit_of, verify_cluster
     from evolv.eval.preflight import (
         IdentityTooBroad,
@@ -320,6 +321,7 @@ def live(
             seed=seed,
             model=rt.model,
             features=cluster_features(ctx),
+            local=settings().local_endpoint,
         )
     except Refused as exc:
         typer.echo(f"refused: {exc}", err=True)

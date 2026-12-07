@@ -21,6 +21,12 @@ class Settings(BaseSettings):
     home: Path = Field(default_factory=home)
     model: str = "gpt-6-luna"
     base_url: str | None = None
+
+    @property
+    def local_endpoint(self) -> bool:
+        """A model served on this machine: free, so a cap is about time, not money."""
+        return is_local(self.base_url or "")
+
     api_key_env: str = "OPENAI_API_KEY"
     # None leaves the provider's default: some models reject temperature=0 outright.
     temperature: float | None = None
@@ -73,3 +79,11 @@ def settings() -> Settings:
 
 def reset_settings() -> None:
     settings.cache_clear()
+
+
+def is_local(url: str) -> bool:
+    """One definition of a local endpoint, shared by the llm, the meter and the plan."""
+    from urllib.parse import urlparse
+
+    host = urlparse(url).hostname or ""
+    return host in ("localhost", "127.0.0.1", "::1") or host.endswith(".local")

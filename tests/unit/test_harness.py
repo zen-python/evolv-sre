@@ -182,3 +182,18 @@ def test_a_call_charged_through_the_runtime_meter_counts_against_the_caps():
 
     meter.llm(["a" * 400], _Resp())  # ~100 prompt tokens by the estimate
     assert meter.session_tokens > 0 and meter.session_usd > 0
+
+
+def test_a_local_model_is_charged_nothing():
+    from evolv.eval.harness import Meter, cost_usd
+
+    assert cost_usd("llama3.1:8b", 1_000_000, 1_000_000, local=True) == 0.0
+    meter = Meter(caps=Caps(run_usd=0.0, session_usd=0.0), model="llama3.1:8b", local=True)
+    meter.add(50_000, 5_000)  # would exceed a zero money cap if it were priced
+    assert meter.session_usd == 0.0 and meter.session_tokens == 55_000
+
+
+def test_an_unknown_hosted_model_still_prices_at_the_fallback_rate():
+    from evolv.eval.harness import cost_usd
+
+    assert cost_usd("some-new-model", 1_000_000, 0) > 0

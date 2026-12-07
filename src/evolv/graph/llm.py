@@ -20,7 +20,7 @@ def chat_model() -> Any:
 
     s = settings()
     key = os.environ.get(s.api_key_env)
-    if not key and not (s.base_url and _is_local(s.base_url)):
+    if not key and not s.local_endpoint:
         raise EgressDenied(
             f"no model credential: set {s.api_key_env} (or point EVOLV_BASE_URL at a local "
             "OpenAI-compatible server)"
@@ -55,18 +55,11 @@ def _http_client() -> Any:
 def check_egress(llm_egress: str) -> None:
     """local_only clusters may only talk to a local OpenAI-compatible endpoint."""
     s = settings()
-    if llm_egress == "local_only" and not (s.base_url and _is_local(s.base_url)):
+    if llm_egress == "local_only" and not s.local_endpoint:
         raise EgressDenied(
             "policy is llm_egress=local_only but no local endpoint is configured "
             "(set EVOLV_BASE_URL to a local OpenAI-compatible server)"
         )
-
-
-def _is_local(url: str) -> bool:
-    from urllib.parse import urlparse
-
-    host = urlparse(url).hostname or ""
-    return host in ("localhost", "127.0.0.1", "::1") or host.endswith(".local")
 
 
 def token_count(messages: Any) -> int:

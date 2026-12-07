@@ -49,10 +49,12 @@ def test_no_session_cap_is_refused():
 
 
 def test_a_zero_or_negative_cap_is_refused():
-    with pytest.raises(Refused, match="session cap must be positive"):
+    with pytest.raises(Refused, match="session token cap must be positive"):
         _plan(caps=Caps(run_tokens=1, run_usd=0.01, session_tokens=0, session_usd=1.0))
-    with pytest.raises(Refused, match="per-run cap must be positive"):
+    with pytest.raises(Refused, match="per-run token cap must be positive"):
         _plan(caps=Caps(run_tokens=0, run_usd=0.01, session_tokens=1, session_usd=1.0))
+    with pytest.raises(Refused, match="paid model needs a positive money cap"):
+        _plan(caps=Caps(run_tokens=1, run_usd=0.0, session_tokens=1, session_usd=1.0))
 
 
 def test_another_cluster_is_refused():
@@ -269,3 +271,50 @@ def test_a_plan_reports_the_addons_and_refuses_a_scenario_that_needs_an_absent_o
     assert "ingress_controller=yes" in "\n".join(plan.lines())
     with pytest.raises(Refused, match="cannot manifest"):
         _plan(scenarios=["12"], features=features)
+
+
+def test_a_local_endpoint_needs_no_money_cap_only_a_token_bound():
+    """A model served on this machine costs nothing, so demanding a money cap is wrong."""
+    plan = make_plan(
+        context="agent-lab",
+        fingerprint="abc",
+        scenarios=["02"],
+        caps=None,
+        runs=1,
+        seed=1,
+        model="llama3.1:8b",
+        local=True,
+    )
+    assert plan.caps_defaulted is True
+    assert plan.caps.session_tokens > 0 and plan.caps.session_usd == 0.0
+    assert plan.worst_case_usd == 0.0
+    text = "\n".join(plan.lines())
+    assert "local (free)" in text and "token caps only" in text
+
+
+def test_a_paid_endpoint_still_needs_a_cap():
+    with pytest.raises(Refused, match="session cap is required"):
+        make_plan(
+            context="agent-lab",
+            fingerprint="abc",
+            scenarios=["02"],
+            caps=None,
+            runs=1,
+            seed=1,
+            model="gpt-6-luna",
+            local=False,
+        )
+
+
+def test_a_local_run_still_refuses_an_unbounded_token_cap():
+    with pytest.raises(Refused, match="token cap must be positive"):
+        make_plan(
+            context="agent-lab",
+            fingerprint="abc",
+            scenarios=["02"],
+            caps=Caps(run_tokens=0, run_usd=0.0, session_tokens=0, session_usd=0.0),
+            runs=1,
+            seed=1,
+            model="llama3.1:8b",
+            local=True,
+        )
