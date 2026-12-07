@@ -1,0 +1,126 @@
+{
+  "cronjobs": [],
+  "daemonsets": [],
+  "deployments": [
+    {
+      "available": 0,
+      "conditions": [
+        {
+          "reason": "MinimumReplicasUnavailable",
+          "status": "False",
+          "type": "Available"
+        },
+        {
+          "reason": "ReplicaSetUpdated",
+          "status": "True",
+          "type": "Progressing"
+        }
+      ],
+      "name": "db",
+      "owner": null,
+      "ready": 0,
+      "replicas": 1,
+      "uid": "3197b914-f820-4430-8dc6-0f2b9e858717",
+      "updated": 1
+    }
+  ],
+  "endpoints": [],
+  "errors": [],
+  "events": [
+    {
+      "count": 1,
+      "involved": "data",
+      "last": "2026-12-07T21:57:21Z",
+      "message": "storageclass.storage.k8s.io \"agent-chaos-missing-sc\" not found",
+      "reason": "ProvisioningFailed"
+    },
+    {
+      "count": 1,
+      "involved": "db-544bdb688d-c2blk",
+      "last": "2026-12-07T21:57:22Z",
+      "message": "0/1 nodes are available: pod has unbound immediate PersistentVolumeClaims. not found",
+      "reason": "FailedScheduling"
+    },
+    {
+      "count": 1,
+      "involved": "db-544bdb688d",
+      "last": "2026-12-07T21:57:22Z",
+      "message": "Created pod: db-544bdb688d-c2blk",
+      "reason": "SuccessfulCreate"
+    },
+    {
+      "count": 1,
+      "involved": "db",
+      "last": "2026-12-07T21:57:22Z",
+      "message": "Scaled up replica set db-544bdb688d from 0 to 1",
+      "reason": "ScalingReplicaSet"
+    }
+  ],
+  "hpas": [],
+  "ingresses": [],
+  "jobs": [],
+  "namespace": "agent-chaos-04-rec",
+  "networkpolicies": [],
+  "nodes": [
+    {
+      "conditions": {
+        "DiskPressure": "False",
+        "MemoryPressure": "False",
+        "NetworkUnavailable": "False",
+        "PIDPressure": "False",
+        "Ready": "True"
+      },
+      "name": "agent-lab"
+    }
+  ],
+  "pdbs": [],
+  "pods": [
+    {
+      "labels": {
+        "app": "db",
+        "pod-template-hash": "544bdb688d"
+      },
+      "last_termination": null,
+      "name": "db-544bdb688d-c2blk",
+      "node": null,
+      "owner": {
+        "apiVersion": "apps/v1",
+        "kind": "ReplicaSet",
+        "name": "db-544bdb688d",
+        "uid": "6046cef8-fba5-4ff3-b3fe-949a980795a2"
+      },
+      "phase": "Pending",
+      "ready": false,
+      "reasons": [],
+      "restarts": 0,
+      "started": null,
+      "uid": "d31e1257-e641-4fce-8ac9-53bc5b343cb2"
+    }
+  ],
+  "pvcs": [
+    {
+      "name": "data",
+      "phase": "Pending"
+    }
+  ],
+  "quotas": [],
+  "replicasets": [
+    {
+      "available": 0,
+      "conditions": [],
+      "name": "db-544bdb688d",
+      "owner": {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "name": "db",
+        "uid": "3197b914-f820-4430-8dc6-0f2b9e858717"
+      },
+      "ready": 0,
+      "replicas": 1,
+      "uid": "6046cef8-fba5-4ff3-b3fe-949a980795a2",
+      "updated": 0
+    }
+  ],
+  "services": [],
+  "statefulsets": []
+}

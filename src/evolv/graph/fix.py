@@ -16,15 +16,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from evolv.graph.subjects import parse_target
-
-
-class ObjRef(BaseModel):
-    kind: str
-    name: str
-    namespace: str = ""
-    uid: str = ""
-    resource_version: str = ""
-
+from evolv.refs import ObjRef  # re-exported: callers import it from here
 
 # A closed vocabulary. Free text lives in `detail`; what unlocks a conclusion is an
 # action from this list, and only for the classes it can actually fix.

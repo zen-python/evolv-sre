@@ -8,23 +8,10 @@ from __future__ import annotations
 
 
 def backends_of(ingress: dict) -> list[tuple[str, int | None, str | None]]:
-    """(service, port number, port name) for every backend an Ingress declares."""
-    spec = ingress.get("spec") or {}
-    found: list[tuple[str, int | None, str | None]] = []
-    default = spec.get("defaultBackend") or spec.get("backend") or {}
-    rules = spec.get("rules") or []
-    candidates = [default] + [
-        path.get("backend") or {}
-        for rule in rules
-        for path in ((rule.get("http") or {}).get("paths") or [])
-    ]
-    for backend in candidates:
-        service = backend.get("service") or {}
-        name = service.get("name")
-        port = service.get("port") or {}
-        if name:
-            found.append((name, port.get("number"), port.get("name")))
-    return found
+    """Re-exported: the parser lives in the graph, where the snapshot also uses it."""
+    from evolv.graph.triage import ingress_backends
+
+    return ingress_backends(ingress)
 
 
 def ingress_backend_problem(
@@ -67,3 +54,35 @@ def hpa_condition(hpas: list[dict]) -> str:
 
 def ready_replicas(deployment: dict) -> int:
     return int((deployment.get("status") or {}).get("readyReplicas") or 0)
+
+
+def target_deployment(deployments: list[dict], target: str) -> dict:
+    """The Deployment a scenario's target names, or the only one in the namespace."""
+    name = target.split("/")[-1] if target else ""
+    for deployment in deployments:
+        if (deployment.get("metadata") or {}).get("name") == name:
+            return deployment
+    return deployments[0] if len(deployments) == 1 else {}
+
+
+def replicas_short(deployment: dict) -> bool:
+    """The cluster wanted more replicas than it could run: quota, capacity or a taint."""
+    if not deployment:
+        return False
+    spec = deployment.get("spec") or {}
+    status = deployment.get("status") or {}
+    desired = int(spec.get("replicas") or 0)
+    return desired > 0 and int(status.get("readyReplicas") or 0) < desired
+
+
+def all_pods_ready(pods: list[dict]) -> bool:
+    """Every pod Running and every container ready: the decoy's whole premise."""
+    if not pods:
+        return False
+    for pod in pods:
+        if (pod.get("status") or {}).get("phase") != "Running":
+            return False
+        statuses = (pod.get("status") or {}).get("containerStatuses") or []
+        if not statuses or not all(s.get("ready") for s in statuses):
+            return False
+    return True

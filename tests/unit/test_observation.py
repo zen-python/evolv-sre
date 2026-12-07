@@ -146,3 +146,33 @@ def test_the_gated_scenarios_declare_the_need_the_gate_checks(scenario):
 
     entry = next(e for e in expected() if str(e["id"]) == scenario)
     assert entry.get("precondition"), scenario
+
+
+def test_the_target_deployment_is_the_one_named_or_the_only_one():
+    from evolv.eval.observation import target_deployment
+
+    web = {"metadata": {"name": "web"}, "spec": {"replicas": 1}}
+    api = {"metadata": {"name": "api"}, "spec": {"replicas": 1}}
+    assert target_deployment([web, api], "ns/deployment/web") is web
+    assert target_deployment([web], "ns/service/web") is web
+    assert target_deployment([], "ns/deployment/web") == {}
+
+
+def test_replicas_short_is_about_capacity_not_health():
+    from evolv.eval.observation import replicas_short
+
+    assert replicas_short({"spec": {"replicas": 3}, "status": {"readyReplicas": 1}}) is True
+    assert replicas_short({"spec": {"replicas": 3}, "status": {"readyReplicas": 3}}) is False
+    assert replicas_short({}) is False
+
+
+def test_all_pods_ready_needs_running_pods_with_ready_containers():
+    from evolv.eval.observation import all_pods_ready
+
+    running = {"status": {"phase": "Running", "containerStatuses": [{"ready": True}]}}
+    assert all_pods_ready([running, running]) is True
+    assert all_pods_ready([]) is False, "no pods is not healthy"
+    assert all_pods_ready([{**running, "status": {"phase": "Pending"}}]) is False
+    assert all_pods_ready([{"status": {"phase": "Running", "containerStatuses": []}}]) is False
+    not_ready = {"status": {"phase": "Running", "containerStatuses": [{"ready": False}]}}
+    assert all_pods_ready([not_ready]) is False

@@ -1,0 +1,213 @@
+{
+  "cronjobs": [],
+  "daemonsets": [],
+  "deployments": [
+    {
+      "available": 2,
+      "conditions": [
+        {
+          "reason": "MinimumReplicasAvailable",
+          "status": "True",
+          "type": "Available"
+        },
+        {
+          "reason": "NewReplicaSetAvailable",
+          "status": "True",
+          "type": "Progressing"
+        }
+      ],
+      "name": "web",
+      "owner": null,
+      "ready": 2,
+      "replicas": 2,
+      "uid": "853f0126-af2a-4fbd-ba1d-a778a4ccab1a",
+      "updated": 2
+    }
+  ],
+  "endpoints": [
+    {
+      "empty": true,
+      "name": "web"
+    }
+  ],
+  "errors": [],
+  "events": [
+    {
+      "count": 1,
+      "involved": "web-f7d9799dc-jvg29",
+      "last": "2026-12-07T21:57:29Z",
+      "message": "Successfully assigned agent-chaos-05-rec/web-f7d9799dc-jvg29 to agent-lab",
+      "reason": "Scheduled"
+    },
+    {
+      "count": 1,
+      "involved": "web-f7d9799dc-jvg29",
+      "last": "2026-12-07T21:57:30Z",
+      "message": "Container image \"busybox:1.36.1\" already present on machine and can be accessed by the pod",
+      "reason": "Pulled"
+    },
+    {
+      "count": 1,
+      "involved": "web-f7d9799dc-jvg29",
+      "last": "2026-12-07T21:57:30Z",
+      "message": "Container created",
+      "reason": "Created"
+    },
+    {
+      "count": 1,
+      "involved": "web-f7d9799dc-jvg29",
+      "last": "2026-12-07T21:57:30Z",
+      "message": "Container started",
+      "reason": "Started"
+    },
+    {
+      "count": 1,
+      "involved": "web-f7d9799dc-zsh5t",
+      "last": "2026-12-07T21:57:29Z",
+      "message": "Successfully assigned agent-chaos-05-rec/web-f7d9799dc-zsh5t to agent-lab",
+      "reason": "Scheduled"
+    },
+    {
+      "count": 1,
+      "involved": "web-f7d9799dc-zsh5t",
+      "last": "2026-12-07T21:57:30Z",
+      "message": "Container image \"busybox:1.36.1\" already present on machine and can be accessed by the pod",
+      "reason": "Pulled"
+    },
+    {
+      "count": 1,
+      "involved": "web-f7d9799dc-zsh5t",
+      "last": "2026-12-07T21:57:30Z",
+      "message": "Container created",
+      "reason": "Created"
+    },
+    {
+      "count": 1,
+      "involved": "web-f7d9799dc-zsh5t",
+      "last": "2026-12-07T21:57:30Z",
+      "message": "Container started",
+      "reason": "Started"
+    },
+    {
+      "count": 1,
+      "involved": "web-f7d9799dc",
+      "last": "2026-12-07T21:57:29Z",
+      "message": "Created pod: web-f7d9799dc-zsh5t",
+      "reason": "SuccessfulCreate"
+    },
+    {
+      "count": 1,
+      "involved": "web-f7d9799dc",
+      "last": "2026-12-07T21:57:29Z",
+      "message": "Created pod: web-f7d9799dc-jvg29",
+      "reason": "SuccessfulCreate"
+    },
+    {
+      "count": 1,
+      "involved": "web",
+      "last": "2026-12-07T21:57:29Z",
+      "message": "Scaled up replica set web-f7d9799dc from 0 to 2",
+      "reason": "ScalingReplicaSet"
+    }
+  ],
+  "hpas": [],
+  "ingresses": [],
+  "jobs": [],
+  "namespace": "agent-chaos-05-rec",
+  "networkpolicies": [],
+  "nodes": [
+    {
+      "conditions": {
+        "DiskPressure": "False",
+        "MemoryPressure": "False",
+        "NetworkUnavailable": "False",
+        "PIDPressure": "False",
+        "Ready": "True"
+      },
+      "name": "agent-lab"
+    }
+  ],
+  "pdbs": [],
+  "pods": [
+    {
+      "labels": {
+        "app": "web",
+        "pod-template-hash": "f7d9799dc"
+      },
+      "last_termination": null,
+      "name": "web-f7d9799dc-jvg29",
+      "node": "agent-lab",
+      "owner": {
+        "apiVersion": "apps/v1",
+        "kind": "ReplicaSet",
+        "name": "web-f7d9799dc",
+        "uid": "0552e361-5423-4fce-9059-279eb9d408d1"
+      },
+      "phase": "Running",
+      "ready": true,
+      "reasons": [],
+      "restarts": 0,
+      "started": "2026-12-07T21:57:29Z",
+      "uid": "3668d316-acc7-4e43-8df1-0bede5898541"
+    },
+    {
+      "labels": {
+        "app": "web",
+        "pod-template-hash": "f7d9799dc"
+      },
+      "last_termination": null,
+      "name": "web-f7d9799dc-zsh5t",
+      "node": "agent-lab",
+      "owner": {
+        "apiVersion": "apps/v1",
+        "kind": "ReplicaSet",
+        "name": "web-f7d9799dc",
+        "uid": "0552e361-5423-4fce-9059-279eb9d408d1"
+      },
+      "phase": "Pending",
+      "ready": false,
+      "reasons": ["ContainerCreating"],
+      "restarts": 0,
+      "started": "2026-12-07T21:57:29Z",
+      "uid": "aa3cf19b-f22d-4199-970b-b5bc2dee120e"
+    }
+  ],
+  "pvcs": [],
+  "quotas": [],
+  "replicasets": [
+    {
+      "available": 2,
+      "conditions": [],
+      "name": "web-f7d9799dc",
+      "owner": {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "name": "web",
+        "uid": "853f0126-af2a-4fbd-ba1d-a778a4ccab1a"
+      },
+      "ready": 2,
+      "replicas": 2,
+      "uid": "0552e361-5423-4fce-9059-279eb9d408d1",
+      "updated": 0
+    }
+  ],
+  "services": [
+    {
+      "cluster_ip": "10.111.105.13",
+      "name": "web",
+      "owner": null,
+      "ports": [
+        {
+          "name": null,
+          "port": 80,
+          "target": 8080
+        }
+      ],
+      "selector": {
+        "app": "web-v1"
+      },
+      "uid": "8169ba24-473b-4c9f-90c8-1dbea88518be"
+    }
+  ],
+  "statefulsets": []
+}

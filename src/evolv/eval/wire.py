@@ -18,6 +18,14 @@ from evolv.eval.dryrun import argv_for
 from evolv.eval.dryrun import run as run_dry
 from evolv.eval.harness import Meter, RunRecord
 from evolv.eval.kubectl import PROBE_SCRIPT, Runner
+from evolv.eval.observation import (
+    all_pods_ready,
+    hpa_condition,
+    ingress_backend_problem,
+    ready_replicas,
+    replicas_short,
+    target_deployment,
+)
 from evolv.eval.preflight import check_identity, check_run_binding
 from evolv.eval.promptlog import PromptLog
 from evolv.eval.session import Deps
@@ -100,8 +108,6 @@ def _policy_enforced(context: str, ns: str) -> dict:
     refused connection counts. The exec is confined to `agent-chaos-*` and to the one
     probe in `kubectl.PROBE_SCRIPTS`.
     """
-    from evolv.eval.observation import ready_replicas
-
     deployments = _items(context, ns, "deployments")
     web = next((d for d in deployments if (d.get("metadata") or {}).get("name") == "web"), {})
     if ready_replicas(web) < 1:
@@ -121,8 +127,6 @@ def observe(context: str, ns: str, entry: dict) -> dict:
     Only the keys the precondition names are computed: a poll that asks about an
     ImagePullBackOff should not also read Ingresses and HorizontalPodAutoscalers.
     """
-    from evolv.eval.observation import hpa_condition, ingress_backend_problem
-
     wanted = set(entry.get("precondition") or {})
     out: dict = {}
     if wanted & {"waiting_reason", "terminated_reason", "pod_phase"}:
@@ -132,8 +136,17 @@ def observe(context: str, ns: str, entry: dict) -> dict:
         out["pvc_phase"] = (pvcs[0].get("status") or {}).get("phase", "") if pvcs else ""
     if "endpoints_empty" in wanted:
         out |= _endpoints(entry, _items(context, ns, "endpoints"))
-    if "condition" in wanted:
-        out |= _rollout(_items(context, ns, "deployments"))
+    if wanted & {"condition", "ready_replicas", "desired_replicas_short"}:
+        deployments = _items(context, ns, "deployments")
+        if "condition" in wanted:
+            out |= _rollout(deployments)
+        deployment = target_deployment(deployments, entry.get("target", ""))
+        if "ready_replicas" in wanted:
+            out["ready_replicas"] = ready_replicas(deployment)
+        if "desired_replicas_short" in wanted:
+            out["desired_replicas_short"] = replicas_short(deployment)
+    if "all_ready" in wanted:
+        out["all_ready"] = all_pods_ready(_items(context, ns, "pods"))
     if "ingress_backend_missing" in wanted:
         problem = ingress_backend_problem(
             _items(context, ns, "ingresses"),

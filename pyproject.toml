@@ -90,7 +90,7 @@ root_package = "evolv"
 [[tool.importlinter.contracts]]
 name = "graph and runtime code never import bootstrap"
 type = "forbidden"
-source_modules = ["evolv.graph", "evolv.broker", "evolv.tools", "evolv.sandbox", "evolv.memory", "evolv.tui", "evolv.security", "evolv.report"]
+source_modules = ["evolv.graph", "evolv.broker", "evolv.tools", "evolv.sandbox", "evolv.memory", "evolv.tui", "evolv.security", "evolv.report", "evolv.scanner"]
 forbidden_modules = ["evolv.bootstrap"]
 
 [[tool.importlinter.contracts]]

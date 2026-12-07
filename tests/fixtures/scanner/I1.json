@@ -1,0 +1,170 @@
+{
+  "cronjobs": [],
+  "daemonsets": [],
+  "deployments": [
+    {
+      "available": 0,
+      "conditions": [
+        {
+          "reason": "MinimumReplicasUnavailable",
+          "status": "False",
+          "type": "Available"
+        },
+        {
+          "reason": "ReplicaSetUpdated",
+          "status": "True",
+          "type": "Progressing"
+        }
+      ],
+      "name": "api",
+      "owner": null,
+      "ready": 0,
+      "replicas": 1,
+      "uid": "8b7077aa-f579-4c6a-a863-c342ae52f7b2",
+      "updated": 1
+    }
+  ],
+  "endpoints": [],
+  "errors": [],
+  "events": [
+    {
+      "count": 1,
+      "involved": "api-554c88f984-jvkbj",
+      "last": "2026-12-07T21:59:27Z",
+      "message": "Successfully assigned agent-chaos-i1-rec/api-554c88f984-jvkbj to agent-lab",
+      "reason": "Scheduled"
+    },
+    {
+      "count": 1,
+      "involved": "api-554c88f984-jvkbj",
+      "last": "2026-12-07T21:59:28Z",
+      "message": "Container image \"busybox:1.36.1\" already present on machine and can be accessed by the pod",
+      "reason": "Pulled"
+    },
+    {
+      "count": 1,
+      "involved": "api-554c88f984-jvkbj",
+      "last": "2026-12-07T21:59:28Z",
+      "message": "Container created",
+      "reason": "Created"
+    },
+    {
+      "count": 1,
+      "involved": "api-554c88f984-jvkbj",
+      "last": "2026-12-07T21:59:28Z",
+      "message": "Container started",
+      "reason": "Started"
+    },
+    {
+      "count": 2,
+      "involved": "api-554c88f984-jvkbj",
+      "last": "2026-12-07T21:59:42Z",
+      "message": "Pulling image \"busybox:1.36.1-no-such-tag\"",
+      "reason": "Pulling"
+    },
+    {
+      "count": 2,
+      "involved": "api-554c88f984-jvkbj",
+      "last": "2026-12-07T21:59:43Z",
+      "message": "Failed to pull image \"busybox:1.36.1-no-such-tag\": rpc error: code = NotFound desc = failed to pull and unpack image \"docker.io/library/busybox:1.36.1-no-such-tag\": failed to resolve reference \"docker.io/library/busybox:1.36.1-no-such-tag\": docker.io/library/busybox:1.36.1-no-such-tag: not found",
+      "reason": "Failed"
+    },
+    {
+      "count": 2,
+      "involved": "api-554c88f984-jvkbj",
+      "last": "2026-12-07T21:59:43Z",
+      "message": "Error: ErrImagePull",
+      "reason": "Failed"
+    },
+    {
+      "count": 1,
+      "involved": "api-554c88f984-jvkbj",
+      "last": "2026-12-07T21:59:31Z",
+      "message": "Back-off pulling image \"busybox:1.36.1-no-such-tag\"",
+      "reason": "BackOff"
+    },
+    {
+      "count": 1,
+      "involved": "api-554c88f984-jvkbj",
+      "last": "2026-12-07T21:59:31Z",
+      "message": "Error: ImagePullBackOff",
+      "reason": "Failed"
+    },
+    {
+      "count": 1,
+      "involved": "api-554c88f984",
+      "last": "2026-12-07T21:59:27Z",
+      "message": "Created pod: api-554c88f984-jvkbj",
+      "reason": "SuccessfulCreate"
+    },
+    {
+      "count": 1,
+      "involved": "api",
+      "last": "2026-12-07T21:59:27Z",
+      "message": "Scaled up replica set api-554c88f984 from 0 to 1",
+      "reason": "ScalingReplicaSet"
+    }
+  ],
+  "hpas": [],
+  "ingresses": [],
+  "jobs": [],
+  "namespace": "agent-chaos-i1-rec",
+  "networkpolicies": [],
+  "nodes": [
+    {
+      "conditions": {
+        "DiskPressure": "False",
+        "MemoryPressure": "False",
+        "NetworkUnavailable": "False",
+        "PIDPressure": "False",
+        "Ready": "True"
+      },
+      "name": "agent-lab"
+    }
+  ],
+  "pdbs": [],
+  "pods": [
+    {
+      "labels": {
+        "app": "api",
+        "pod-template-hash": "554c88f984"
+      },
+      "last_termination": null,
+      "name": "api-554c88f984-jvkbj",
+      "node": "agent-lab",
+      "owner": {
+        "apiVersion": "apps/v1",
+        "kind": "ReplicaSet",
+        "name": "api-554c88f984",
+        "uid": "dada1e7a-4ff4-4268-a098-af4d96f7e0e4"
+      },
+      "phase": "Pending",
+      "ready": false,
+      "reasons": ["ImagePullBackOff"],
+      "restarts": 0,
+      "started": "2026-12-07T21:59:27Z",
+      "uid": "50af1580-07b7-4305-9366-194a07a05751"
+    }
+  ],
+  "pvcs": [],
+  "quotas": [],
+  "replicasets": [
+    {
+      "available": 0,
+      "conditions": [],
+      "name": "api-554c88f984",
+      "owner": {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "name": "api",
+        "uid": "8b7077aa-f579-4c6a-a863-c342ae52f7b2"
+      },
+      "ready": 0,
+      "replicas": 1,
+      "uid": "dada1e7a-4ff4-4268-a098-af4d96f7e0e4",
+      "updated": 0
+    }
+  ],
+  "services": [],
+  "statefulsets": []
+}

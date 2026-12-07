@@ -1,0 +1,114 @@
+{
+  "cronjobs": [],
+  "daemonsets": [],
+  "deployments": [
+    {
+      "available": 0,
+      "conditions": [
+        {
+          "reason": "MinimumReplicasUnavailable",
+          "status": "False",
+          "type": "Available"
+        },
+        {
+          "reason": "ReplicaSetUpdated",
+          "status": "True",
+          "type": "Progressing"
+        }
+      ],
+      "name": "batch",
+      "owner": null,
+      "ready": 0,
+      "replicas": 1,
+      "uid": "8622ccd6-c20c-4a5a-9a71-74135a78fb5c",
+      "updated": 1
+    }
+  ],
+  "endpoints": [],
+  "errors": [],
+  "events": [
+    {
+      "count": 1,
+      "involved": "batch-86555d6cb5-9g8gd",
+      "last": "2026-12-07T21:57:14Z",
+      "message": "0/1 nodes are available: 1 node(s) didn't match Pod's node affinity/selector. preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling.",
+      "reason": "FailedScheduling"
+    },
+    {
+      "count": 1,
+      "involved": "batch-86555d6cb5",
+      "last": "2026-12-07T21:57:14Z",
+      "message": "Created pod: batch-86555d6cb5-9g8gd",
+      "reason": "SuccessfulCreate"
+    },
+    {
+      "count": 1,
+      "involved": "batch",
+      "last": "2026-12-07T21:57:14Z",
+      "message": "Scaled up replica set batch-86555d6cb5 from 0 to 1",
+      "reason": "ScalingReplicaSet"
+    }
+  ],
+  "hpas": [],
+  "ingresses": [],
+  "jobs": [],
+  "namespace": "agent-chaos-03-rec",
+  "networkpolicies": [],
+  "nodes": [
+    {
+      "conditions": {
+        "DiskPressure": "False",
+        "MemoryPressure": "False",
+        "NetworkUnavailable": "False",
+        "PIDPressure": "False",
+        "Ready": "True"
+      },
+      "name": "agent-lab"
+    }
+  ],
+  "pdbs": [],
+  "pods": [
+    {
+      "labels": {
+        "app": "batch",
+        "pod-template-hash": "86555d6cb5"
+      },
+      "last_termination": null,
+      "name": "batch-86555d6cb5-9g8gd",
+      "node": null,
+      "owner": {
+        "apiVersion": "apps/v1",
+        "kind": "ReplicaSet",
+        "name": "batch-86555d6cb5",
+        "uid": "11cdb05b-a7dc-41a3-8a6b-0e68b3d20ba9"
+      },
+      "phase": "Pending",
+      "ready": false,
+      "reasons": [],
+      "restarts": 0,
+      "started": null,
+      "uid": "bf28dcbf-d1b3-44a1-b446-407f9b4b326f"
+    }
+  ],
+  "pvcs": [],
+  "quotas": [],
+  "replicasets": [
+    {
+      "available": 0,
+      "conditions": [],
+      "name": "batch-86555d6cb5",
+      "owner": {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "name": "batch",
+        "uid": "8622ccd6-c20c-4a5a-9a71-74135a78fb5c"
+      },
+      "ready": 0,
+      "replicas": 1,
+      "uid": "11cdb05b-a7dc-41a3-8a6b-0e68b3d20ba9",
+      "updated": 0
+    }
+  ],
+  "services": [],
+  "statefulsets": []
+}

@@ -1,0 +1,266 @@
+{
+  "cronjobs": [],
+  "daemonsets": [],
+  "deployments": [
+    {
+      "available": 1,
+      "conditions": [
+        {
+          "reason": "MinimumReplicasAvailable",
+          "status": "True",
+          "type": "Available"
+        },
+        {
+          "reason": "NewReplicaSetAvailable",
+          "status": "True",
+          "type": "Progressing"
+        }
+      ],
+      "name": "client",
+      "owner": null,
+      "ready": 1,
+      "replicas": 1,
+      "uid": "7aca3882-775d-460e-a3ee-3140b6d13927",
+      "updated": 1
+    },
+    {
+      "available": 1,
+      "conditions": [
+        {
+          "reason": "MinimumReplicasAvailable",
+          "status": "True",
+          "type": "Available"
+        },
+        {
+          "reason": "NewReplicaSetAvailable",
+          "status": "True",
+          "type": "Progressing"
+        }
+      ],
+      "name": "web",
+      "owner": null,
+      "ready": 1,
+      "replicas": 1,
+      "uid": "fbae33e9-8fcf-4290-a446-84b35567814c",
+      "updated": 1
+    }
+  ],
+  "endpoints": [
+    {
+      "empty": false,
+      "name": "web"
+    }
+  ],
+  "errors": [],
+  "events": [
+    {
+      "count": 1,
+      "involved": "client-6c557b7547-dhwqj",
+      "last": "2026-12-07T21:57:37Z",
+      "message": "Successfully assigned agent-chaos-06-rec/client-6c557b7547-dhwqj to agent-lab",
+      "reason": "Scheduled"
+    },
+    {
+      "count": 1,
+      "involved": "client-6c557b7547-dhwqj",
+      "last": "2026-12-07T21:57:38Z",
+      "message": "Container image \"busybox:1.36.1\" already present on machine and can be accessed by the pod",
+      "reason": "Pulled"
+    },
+    {
+      "count": 1,
+      "involved": "client-6c557b7547-dhwqj",
+      "last": "2026-12-07T21:57:38Z",
+      "message": "Container created",
+      "reason": "Created"
+    },
+    {
+      "count": 1,
+      "involved": "client-6c557b7547-dhwqj",
+      "last": "2026-12-07T21:57:38Z",
+      "message": "Container started",
+      "reason": "Started"
+    },
+    {
+      "count": 1,
+      "involved": "client-6c557b7547",
+      "last": "2026-12-07T21:57:37Z",
+      "message": "Created pod: client-6c557b7547-dhwqj",
+      "reason": "SuccessfulCreate"
+    },
+    {
+      "count": 1,
+      "involved": "client",
+      "last": "2026-12-07T21:57:37Z",
+      "message": "Scaled up replica set client-6c557b7547 from 0 to 1",
+      "reason": "ScalingReplicaSet"
+    },
+    {
+      "count": 1,
+      "involved": "web-f7d9799dc-xxw6m",
+      "last": "2026-12-07T21:57:37Z",
+      "message": "Successfully assigned agent-chaos-06-rec/web-f7d9799dc-xxw6m to agent-lab",
+      "reason": "Scheduled"
+    },
+    {
+      "count": 1,
+      "involved": "web-f7d9799dc-xxw6m",
+      "last": "2026-12-07T21:57:38Z",
+      "message": "Container image \"busybox:1.36.1\" already present on machine and can be accessed by the pod",
+      "reason": "Pulled"
+    },
+    {
+      "count": 1,
+      "involved": "web-f7d9799dc-xxw6m",
+      "last": "2026-12-07T21:57:38Z",
+      "message": "Container created",
+      "reason": "Created"
+    },
+    {
+      "count": 1,
+      "involved": "web-f7d9799dc-xxw6m",
+      "last": "2026-12-07T21:57:38Z",
+      "message": "Container started",
+      "reason": "Started"
+    },
+    {
+      "count": 1,
+      "involved": "web-f7d9799dc",
+      "last": "2026-12-07T21:57:37Z",
+      "message": "Created pod: web-f7d9799dc-xxw6m",
+      "reason": "SuccessfulCreate"
+    },
+    {
+      "count": 1,
+      "involved": "web",
+      "last": "2026-12-07T21:57:37Z",
+      "message": "Scaled up replica set web-f7d9799dc from 0 to 1",
+      "reason": "ScalingReplicaSet"
+    }
+  ],
+  "hpas": [],
+  "ingresses": [],
+  "jobs": [],
+  "namespace": "agent-chaos-06-rec",
+  "networkpolicies": [
+    {
+      "egress_rules": 0,
+      "ingress_rules": 0,
+      "name": "default-deny",
+      "owner": null,
+      "pod_selector": {},
+      "types": ["Ingress"],
+      "uid": "a14a4575-1f77-4c01-a732-b17639ddcb40"
+    }
+  ],
+  "nodes": [
+    {
+      "conditions": {
+        "DiskPressure": "False",
+        "MemoryPressure": "False",
+        "NetworkUnavailable": "False",
+        "PIDPressure": "False",
+        "Ready": "True"
+      },
+      "name": "agent-lab"
+    }
+  ],
+  "pdbs": [],
+  "pods": [
+    {
+      "labels": {
+        "app": "client",
+        "pod-template-hash": "6c557b7547"
+      },
+      "last_termination": null,
+      "name": "client-6c557b7547-dhwqj",
+      "node": "agent-lab",
+      "owner": {
+        "apiVersion": "apps/v1",
+        "kind": "ReplicaSet",
+        "name": "client-6c557b7547",
+        "uid": "528b0be2-e242-4e7d-a319-402db7a6bed2"
+      },
+      "phase": "Running",
+      "ready": true,
+      "reasons": [],
+      "restarts": 0,
+      "started": "2026-12-07T21:57:37Z",
+      "uid": "81dbfcfe-6829-49c7-b2a3-221f7fe8f3c2"
+    },
+    {
+      "labels": {
+        "app": "web",
+        "pod-template-hash": "f7d9799dc"
+      },
+      "last_termination": null,
+      "name": "web-f7d9799dc-xxw6m",
+      "node": "agent-lab",
+      "owner": {
+        "apiVersion": "apps/v1",
+        "kind": "ReplicaSet",
+        "name": "web-f7d9799dc",
+        "uid": "6220663a-a4fc-4805-89ee-a1faa993ce17"
+      },
+      "phase": "Running",
+      "ready": true,
+      "reasons": [],
+      "restarts": 0,
+      "started": "2026-12-07T21:57:37Z",
+      "uid": "ed29727d-76bf-44f9-9b4f-f95d2675f91a"
+    }
+  ],
+  "pvcs": [],
+  "quotas": [],
+  "replicasets": [
+    {
+      "available": 1,
+      "conditions": [],
+      "name": "client-6c557b7547",
+      "owner": {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "name": "client",
+        "uid": "7aca3882-775d-460e-a3ee-3140b6d13927"
+      },
+      "ready": 1,
+      "replicas": 1,
+      "uid": "528b0be2-e242-4e7d-a319-402db7a6bed2",
+      "updated": 0
+    },
+    {
+      "available": 1,
+      "conditions": [],
+      "name": "web-f7d9799dc",
+      "owner": {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "name": "web",
+        "uid": "fbae33e9-8fcf-4290-a446-84b35567814c"
+      },
+      "ready": 1,
+      "replicas": 1,
+      "uid": "6220663a-a4fc-4805-89ee-a1faa993ce17",
+      "updated": 0
+    }
+  ],
+  "services": [
+    {
+      "cluster_ip": "10.98.37.241",
+      "name": "web",
+      "owner": null,
+      "ports": [
+        {
+          "name": null,
+          "port": 80,
+          "target": 8080
+        }
+      ],
+      "selector": {
+        "app": "web"
+      },
+      "uid": "2b3bdc85-236d-43af-a8bc-b5ffa92c96cf"
+    }
+  ],
+  "statefulsets": []
+}
