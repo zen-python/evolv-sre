@@ -51,6 +51,10 @@ class Snapshot:
         becomes a TypeError at the first classification.
         """
         fields = dict(data)
+        # Provenance travels with the fixture but is not part of the snapshot: a recorder
+        # version must not change what the scanner sees.
+        fields.pop("server_version", None)
+        fields.pop("recorder_version", None)
         raw = fields.get("now")
         if isinstance(raw, str) and raw:
             fields["now"] = datetime.fromisoformat(raw.replace("Z", "+00:00"))

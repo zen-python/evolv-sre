@@ -21,11 +21,7 @@ FIXTURES = Path(__file__).parents[1] / "fixtures" / "scanner"
 
 
 def snapshot_of(sid: str) -> Snapshot:
-    path = FIXTURES / f"{sid}.json"
-    data = json.loads(path.read_text())
-    return Snapshot(
-        **{k: v for k, v in data.items() if k != "namespace"} | {"namespace": data["namespace"]}
-    )
+    return Snapshot.from_dict(json.loads((FIXTURES / f"{sid}.json").read_text()))
 
 
 def facts(snap: Snapshot) -> dict:
@@ -206,3 +202,46 @@ def test_d1_shows_nothing_wrong():
     assert not f["not_ready"] and not f["endpoints_empty"] and not f["pvc_pending"]
     assert not f["quota_exhausted"] and not f["conditions"] and not f["deny"]
     assert f["hpa"] == "" and f["ingress"] == "" and not f["deployments_short"]
+
+
+# ---- what a fixture may never contain, and how it says where it came from ----
+
+
+def test_no_fixture_carries_a_secret_shape_or_a_payload_kind():
+    """Checked before writing and after: a fixture is cluster data committed to git."""
+    from evolv.eval.fixture_scan import problems_in_file
+
+    dirty = {p.name: problems_in_file(p) for p in sorted(FIXTURES.glob("*.json"))}
+    assert {k: v for k, v in dirty.items() if v} == {}
+
+
+def test_every_fixture_says_which_server_and_recorder_made_it():
+    for path in sorted(FIXTURES.glob("*.json")):
+        data = json.loads(path.read_text())
+        assert data.get("server_version"), path.name
+        assert data.get("recorder_version"), path.name
+
+
+def test_the_scanner_catches_a_planted_secret_and_a_planted_configmap():
+    from evolv.eval.fixture_scan import problems
+
+    assert any("openai-key" in p for p in problems({"note": "sk-" + "a" * 24}))
+    assert any("Secret" in p for p in problems({"kind": "Secret", "metadata": {}}))
+    assert any("env field" in p for p in problems({"spec": {"env": [{"name": "X"}]}}))
+    assert any("stringData" in p for p in problems({"stringData": {"a": "b"}}))
+    assert any(
+        "last-applied-configuration" in p
+        for p in problems(
+            {
+                "metadata": {
+                    "annotations": {"kubectl.kubernetes.io/last-applied-configuration": "{}"}
+                }
+            }
+        )
+    )
+
+
+def test_a_clean_snapshot_reports_nothing():
+    from evolv.eval.fixture_scan import problems
+
+    assert problems({"namespace": "ns", "pods": [{"name": "web", "phase": "Running"}]}) == []

@@ -154,6 +154,7 @@
       "name": "compute"
     }
   ],
+  "recorder_version": 2,
   "replicasets": [
     {
       "available": 1,
@@ -177,6 +178,7 @@
       "updated": 0
     }
   ],
+  "server_version": "v1.37.0",
   "services": [],
   "statefulsets": []
 }

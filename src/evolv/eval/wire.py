@@ -309,3 +309,16 @@ def dry_run_for(namespace: str, state: dict) -> dict:
     except Exception as exc:  # a refused or failed dry run is a plumbing answer
         return {"detail": f"refused: {exc}"}
     return {"detail": "accepted" if result.accepted else f"rejected: {result.message[:120]}"}
+
+
+def server_version(context: str) -> str:
+    """The API server's own version, recorded beside a fixture so a replay says what it saw."""
+    import json
+
+    proc = kubectl(context, "version", "-o", "json")
+    if proc.returncode != 0:
+        return "unknown"
+    try:
+        return str((json.loads(proc.stdout or "{}").get("serverVersion") or {}).get("gitVersion"))
+    except json.JSONDecodeError:
+        return "unknown"

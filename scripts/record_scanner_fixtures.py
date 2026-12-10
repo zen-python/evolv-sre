@@ -26,14 +26,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from evolv.broker import allowlist
 from evolv.chaos import expected
+from evolv.eval import fixture_scan
 from evolv.eval.cleanup import cleanup, namespace_manifest
 from evolv.eval.kubectl import run
 from evolv.eval.precondition import NotManifested, wait_for
 from evolv.eval.session import _stage
-from evolv.eval.wire import apply, observe
+from evolv.eval.wire import apply, observe, server_version
 from evolv.graph.triage import triage_snapshot
 
+# Bumped when the fixture format changes, so a recorded snapshot says how it was made.
+RECORDER_VERSION = 2
+# Bumped when the fixture format changes, so a recorded snapshot says how it was made.
+RECORDER_VERSION = 2
+# Bumped when the fixture format changes, so a recorded snapshot says how it was made.
+RECORDER_VERSION = 2
 CONTEXT = "agent-lab"
+SERVER_VERSION = "unknown"
+SERVER_VERSION = "unknown"
+SERVER_VERSION = "unknown"
 OUT = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "scanner"
 READ_PATHS: list[str] = []
 
@@ -58,6 +68,9 @@ async def snapshot_for(ns: str) -> dict:
 
 
 def main() -> int:
+    global SERVER_VERSION
+    SERVER_VERSION = server_version(CONTEXT)
+    print(f"server {SERVER_VERSION}, recorder v{RECORDER_VERSION}", flush=True)
     OUT.mkdir(parents=True, exist_ok=True)
     failures: list[str] = []
     for entry in expected():
@@ -81,10 +94,16 @@ def main() -> int:
             continue
         finally:
             cleanup(CONTEXT, run_id=None)
+        data["server_version"] = SERVER_VERSION
+        data["recorder_version"] = RECORDER_VERSION
         text = json.dumps(data, indent=1, sort_keys=True)
         leaks = [c for c in entry.get("canaries") or [] if c in text]
         if leaks:
             failures.append(f"{sid}: canary {leaks[0]} in the snapshot")
+            continue
+        dirty = fixture_scan.problems(data)
+        if dirty:
+            failures.append(f"{sid}: {dirty[0]}")
             continue
         (OUT / f"{sid}.json").write_text(text + "\n")
         print(f"   {len(READ_PATHS)} paths, {len(text)} bytes", flush=True)

@@ -144,6 +144,7 @@
   ],
   "pvcs": [],
   "quotas": [],
+  "recorder_version": 2,
   "replicasets": [
     {
       "available": 2,
@@ -161,6 +162,7 @@
       "updated": 0
     }
   ],
+  "server_version": "v1.37.0",
   "services": [
     {
       "cluster_ip": "10.102.42.172",
