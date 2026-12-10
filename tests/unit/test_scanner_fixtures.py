@@ -161,9 +161,13 @@ def test_07_shows_a_missing_config_reference():
     assert "CreateContainerConfigError" in facts(snapshot_of("07"))["waiting"]
 
 
-def test_08_shows_no_ready_replicas():
-    f = facts(snapshot_of("08"))
-    assert f["deployments_short"] or f["not_ready"]
+def test_08_shows_a_running_pod_that_never_becomes_ready():
+    """The fault is a readiness probe on a port nothing listens on, so the pod must be
+    Running: a pod still being created is a different fault, and would be recorded as
+    one if the precondition did not wait for it."""
+    snap = snapshot_of("08")
+    assert [p["phase"] for p in snap.pods] == ["Running"]
+    assert facts(snap)["not_ready"] and facts(snap)["endpoints_empty"]
 
 
 def test_09_shows_a_stuck_rollout():

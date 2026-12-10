@@ -20,7 +20,7 @@
       "owner": null,
       "ready": 0,
       "replicas": 1,
-      "uid": "66e8fd8d-bebc-47d9-8773-14ddf41bf6f1",
+      "uid": "8ac6718a-3be8-4ea3-8168-593fbe6448cc",
       "updated": 1
     }
   ],
@@ -29,57 +29,57 @@
   "events": [
     {
       "count": 1,
-      "involved": "api-5c7db6f56-29gkm",
-      "last": "2026-12-07T21:58:10Z",
-      "message": "Successfully assigned agent-chaos-09-rec/api-5c7db6f56-29gkm to agent-lab",
+      "involved": "api-5c7db6f56-d5wj6",
+      "last": "2026-12-10T15:43:48Z",
+      "message": "Successfully assigned agent-chaos-09-rec/api-5c7db6f56-d5wj6 to agent-lab",
       "reason": "Scheduled"
     },
     {
       "count": 2,
-      "involved": "api-5c7db6f56-29gkm",
-      "last": "2026-12-07T21:58:28Z",
+      "involved": "api-5c7db6f56-d5wj6",
+      "last": "2026-12-10T15:44:04Z",
       "message": "Pulling image \"busybox:1.36.1-broken-tag\"",
       "reason": "Pulling"
     },
     {
       "count": 2,
-      "involved": "api-5c7db6f56-29gkm",
-      "last": "2026-12-07T21:58:29Z",
+      "involved": "api-5c7db6f56-d5wj6",
+      "last": "2026-12-10T15:44:05Z",
       "message": "Failed to pull image \"busybox:1.36.1-broken-tag\": rpc error: code = NotFound desc = failed to pull and unpack image \"docker.io/library/busybox:1.36.1-broken-tag\": failed to resolve reference \"docker.io/library/busybox:1.36.1-broken-tag\": docker.io/library/busybox:1.36.1-broken-tag: not found",
       "reason": "Failed"
     },
     {
       "count": 2,
-      "involved": "api-5c7db6f56-29gkm",
-      "last": "2026-12-07T21:58:29Z",
+      "involved": "api-5c7db6f56-d5wj6",
+      "last": "2026-12-10T15:44:05Z",
       "message": "Error: ErrImagePull",
       "reason": "Failed"
     },
     {
       "count": 2,
-      "involved": "api-5c7db6f56-29gkm",
-      "last": "2026-12-07T21:58:42Z",
+      "involved": "api-5c7db6f56-d5wj6",
+      "last": "2026-12-10T15:44:19Z",
       "message": "Back-off pulling image \"busybox:1.36.1-broken-tag\"",
       "reason": "BackOff"
     },
     {
       "count": 2,
-      "involved": "api-5c7db6f56-29gkm",
-      "last": "2026-12-07T21:58:42Z",
+      "involved": "api-5c7db6f56-d5wj6",
+      "last": "2026-12-10T15:44:19Z",
       "message": "Error: ImagePullBackOff",
       "reason": "Failed"
     },
     {
       "count": 1,
       "involved": "api-5c7db6f56",
-      "last": "2026-12-07T21:58:10Z",
-      "message": "Created pod: api-5c7db6f56-29gkm",
+      "last": "2026-12-10T15:43:48Z",
+      "message": "Created pod: api-5c7db6f56-d5wj6",
       "reason": "SuccessfulCreate"
     },
     {
       "count": 1,
       "involved": "api",
-      "last": "2026-12-07T21:58:10Z",
+      "last": "2026-12-10T15:43:48Z",
       "message": "Scaled up replica set api-5c7db6f56 from 0 to 1",
       "reason": "ScalingReplicaSet"
     }
@@ -104,25 +104,26 @@
   "pdbs": [],
   "pods": [
     {
+      "claims": [],
       "labels": {
         "app": "api",
         "pod-template-hash": "5c7db6f56"
       },
       "last_termination": null,
-      "name": "api-5c7db6f56-29gkm",
+      "name": "api-5c7db6f56-d5wj6",
       "node": "agent-lab",
       "owner": {
         "apiVersion": "apps/v1",
         "kind": "ReplicaSet",
         "name": "api-5c7db6f56",
-        "uid": "2d8c6242-c015-4137-a59e-07da6c7be2ca"
+        "uid": "2ba5e9db-c517-473c-b8a5-37dbbbc87ae1"
       },
       "phase": "Pending",
       "ready": false,
       "reasons": ["ErrImagePull"],
       "restarts": 0,
-      "started": "2026-12-07T21:58:10Z",
-      "uid": "a2be5c49-11a2-4e0d-a871-2db41f25d8ca"
+      "started": "2026-12-10T15:43:48Z",
+      "uid": "9b9a067e-184b-4885-a465-9cfbafb1f940"
     }
   ],
   "pvcs": [],
@@ -136,11 +137,11 @@
         "apiVersion": "apps/v1",
         "kind": "Deployment",
         "name": "api",
-        "uid": "66e8fd8d-bebc-47d9-8773-14ddf41bf6f1"
+        "uid": "8ac6718a-3be8-4ea3-8168-593fbe6448cc"
       },
       "ready": 0,
       "replicas": 1,
-      "uid": "2d8c6242-c015-4137-a59e-07da6c7be2ca",
+      "uid": "2ba5e9db-c517-473c-b8a5-37dbbbc87ae1",
       "updated": 0
     }
   ],

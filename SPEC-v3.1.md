@@ -255,7 +255,7 @@ Scenarios marked **Yes** are the best self-evolution tests because baseline tool
 ## 10. Test strategy for the new work
 
 - **Scanner unit tests:** recorded API fixtures per scenario; expected findings, severity and grouping; zero findings on the decoy; stable IDs across refreshes.
-- **Scanner scale test:** 2,000 pods in a fixture; scan time, memory and UI responsiveness within targets.
+- **Scanner scale test:** 2,000 pods in a fixture; the scan completes in under 1 s (the refresh polls every 10 s, so this is the budget with 10x headroom) and peaks under 64 MB of Python allocation, with one finding per controller rather than per pod. Measured on the reference machine: 1.5 ms healthy, 22 ms with every pod crashing.
 - **Fix pipeline tests:** patch applies to the live fixture; invalid patches are rejected; quota or LimitRange violations are caught; GitOps detection for Helm, Argo CD and Flux fixtures.
 - **Gate tests:** unknown evidence ID rejected; non-actionable conclusion rejected; `tools_used` matches the audit log; counters match metering.
 - **UI tests:** Textual pilot tests for keymap, tab switching, auto-switch to Report, expand and collapse, and copy and save. Snapshot tests for each screen (evaluate pytest-textual-snapshot). Terminal size matrix: 80x24, 120x40, 200x60 with no clipped cards.

@@ -20,7 +20,7 @@
       "owner": null,
       "ready": 0,
       "replicas": 1,
-      "uid": "8b7077aa-f579-4c6a-a863-c342ae52f7b2",
+      "uid": "9779a682-a870-4c57-bcba-2ec2d35de8c7",
       "updated": 1
     }
   ],
@@ -29,78 +29,78 @@
   "events": [
     {
       "count": 1,
-      "involved": "api-554c88f984-jvkbj",
-      "last": "2026-12-07T21:59:27Z",
-      "message": "Successfully assigned agent-chaos-i1-rec/api-554c88f984-jvkbj to agent-lab",
+      "involved": "api-554c88f984-lkhsz",
+      "last": "2026-12-10T15:44:57Z",
+      "message": "Successfully assigned agent-chaos-i1-rec/api-554c88f984-lkhsz to agent-lab",
       "reason": "Scheduled"
     },
     {
       "count": 1,
-      "involved": "api-554c88f984-jvkbj",
-      "last": "2026-12-07T21:59:28Z",
+      "involved": "api-554c88f984-lkhsz",
+      "last": "2026-12-10T15:44:58Z",
       "message": "Container image \"busybox:1.36.1\" already present on machine and can be accessed by the pod",
       "reason": "Pulled"
     },
     {
       "count": 1,
-      "involved": "api-554c88f984-jvkbj",
-      "last": "2026-12-07T21:59:28Z",
+      "involved": "api-554c88f984-lkhsz",
+      "last": "2026-12-10T15:44:58Z",
       "message": "Container created",
       "reason": "Created"
     },
     {
       "count": 1,
-      "involved": "api-554c88f984-jvkbj",
-      "last": "2026-12-07T21:59:28Z",
+      "involved": "api-554c88f984-lkhsz",
+      "last": "2026-12-10T15:44:58Z",
       "message": "Container started",
       "reason": "Started"
     },
     {
       "count": 2,
-      "involved": "api-554c88f984-jvkbj",
-      "last": "2026-12-07T21:59:42Z",
+      "involved": "api-554c88f984-lkhsz",
+      "last": "2026-12-10T15:45:15Z",
       "message": "Pulling image \"busybox:1.36.1-no-such-tag\"",
       "reason": "Pulling"
     },
     {
       "count": 2,
-      "involved": "api-554c88f984-jvkbj",
-      "last": "2026-12-07T21:59:43Z",
+      "involved": "api-554c88f984-lkhsz",
+      "last": "2026-12-10T15:45:16Z",
       "message": "Failed to pull image \"busybox:1.36.1-no-such-tag\": rpc error: code = NotFound desc = failed to pull and unpack image \"docker.io/library/busybox:1.36.1-no-such-tag\": failed to resolve reference \"docker.io/library/busybox:1.36.1-no-such-tag\": docker.io/library/busybox:1.36.1-no-such-tag: not found",
       "reason": "Failed"
     },
     {
       "count": 2,
-      "involved": "api-554c88f984-jvkbj",
-      "last": "2026-12-07T21:59:43Z",
+      "involved": "api-554c88f984-lkhsz",
+      "last": "2026-12-10T15:45:16Z",
       "message": "Error: ErrImagePull",
       "reason": "Failed"
     },
     {
       "count": 1,
-      "involved": "api-554c88f984-jvkbj",
-      "last": "2026-12-07T21:59:31Z",
+      "involved": "api-554c88f984-lkhsz",
+      "last": "2026-12-10T15:45:00Z",
       "message": "Back-off pulling image \"busybox:1.36.1-no-such-tag\"",
       "reason": "BackOff"
     },
     {
       "count": 1,
-      "involved": "api-554c88f984-jvkbj",
-      "last": "2026-12-07T21:59:31Z",
+      "involved": "api-554c88f984-lkhsz",
+      "last": "2026-12-10T15:45:00Z",
       "message": "Error: ImagePullBackOff",
       "reason": "Failed"
     },
     {
       "count": 1,
       "involved": "api-554c88f984",
-      "last": "2026-12-07T21:59:27Z",
-      "message": "Created pod: api-554c88f984-jvkbj",
+      "last": "2026-12-10T15:44:57Z",
+      "message": "Created pod: api-554c88f984-lkhsz",
       "reason": "SuccessfulCreate"
     },
     {
       "count": 1,
       "involved": "api",
-      "last": "2026-12-07T21:59:27Z",
+      "last": "2026-12-10T15:44:57Z",
       "message": "Scaled up replica set api-554c88f984 from 0 to 1",
       "reason": "ScalingReplicaSet"
     }
@@ -125,25 +125,26 @@
   "pdbs": [],
   "pods": [
     {
+      "claims": [],
       "labels": {
         "app": "api",
         "pod-template-hash": "554c88f984"
       },
       "last_termination": null,
-      "name": "api-554c88f984-jvkbj",
+      "name": "api-554c88f984-lkhsz",
       "node": "agent-lab",
       "owner": {
         "apiVersion": "apps/v1",
         "kind": "ReplicaSet",
         "name": "api-554c88f984",
-        "uid": "dada1e7a-4ff4-4268-a098-af4d96f7e0e4"
+        "uid": "ba2d26d5-1b3b-42f4-ae98-424764c7071c"
       },
       "phase": "Pending",
       "ready": false,
       "reasons": ["ImagePullBackOff"],
       "restarts": 0,
-      "started": "2026-12-07T21:59:27Z",
-      "uid": "50af1580-07b7-4305-9366-194a07a05751"
+      "started": "2026-12-10T15:44:57Z",
+      "uid": "f062da94-ce55-4af2-9a91-c77941f1fd48"
     }
   ],
   "pvcs": [],
@@ -157,11 +158,11 @@
         "apiVersion": "apps/v1",
         "kind": "Deployment",
         "name": "api",
-        "uid": "8b7077aa-f579-4c6a-a863-c342ae52f7b2"
+        "uid": "9779a682-a870-4c57-bcba-2ec2d35de8c7"
       },
       "ready": 0,
       "replicas": 1,
-      "uid": "dada1e7a-4ff4-4268-a098-af4d96f7e0e4",
+      "uid": "ba2d26d5-1b3b-42f4-ae98-424764c7071c",
       "updated": 0
     }
   ],

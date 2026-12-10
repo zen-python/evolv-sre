@@ -20,7 +20,7 @@
       "owner": null,
       "ready": 0,
       "replicas": 1,
-      "uid": "3197b914-f820-4430-8dc6-0f2b9e858717",
+      "uid": "10a14329-4749-4902-a5cb-cdb22e1d2088",
       "updated": 1
     }
   ],
@@ -30,28 +30,28 @@
     {
       "count": 1,
       "involved": "data",
-      "last": "2026-12-07T21:57:21Z",
+      "last": "2026-12-10T15:43:02Z",
       "message": "storageclass.storage.k8s.io \"agent-chaos-missing-sc\" not found",
       "reason": "ProvisioningFailed"
     },
     {
       "count": 1,
-      "involved": "db-544bdb688d-c2blk",
-      "last": "2026-12-07T21:57:22Z",
+      "involved": "db-544bdb688d-xtp79",
+      "last": "2026-12-10T15:43:02Z",
       "message": "0/1 nodes are available: pod has unbound immediate PersistentVolumeClaims. not found",
       "reason": "FailedScheduling"
     },
     {
       "count": 1,
       "involved": "db-544bdb688d",
-      "last": "2026-12-07T21:57:22Z",
-      "message": "Created pod: db-544bdb688d-c2blk",
+      "last": "2026-12-10T15:43:02Z",
+      "message": "Created pod: db-544bdb688d-xtp79",
       "reason": "SuccessfulCreate"
     },
     {
       "count": 1,
       "involved": "db",
-      "last": "2026-12-07T21:57:22Z",
+      "last": "2026-12-10T15:43:02Z",
       "message": "Scaled up replica set db-544bdb688d from 0 to 1",
       "reason": "ScalingReplicaSet"
     }
@@ -76,25 +76,26 @@
   "pdbs": [],
   "pods": [
     {
+      "claims": ["data"],
       "labels": {
         "app": "db",
         "pod-template-hash": "544bdb688d"
       },
       "last_termination": null,
-      "name": "db-544bdb688d-c2blk",
+      "name": "db-544bdb688d-xtp79",
       "node": null,
       "owner": {
         "apiVersion": "apps/v1",
         "kind": "ReplicaSet",
         "name": "db-544bdb688d",
-        "uid": "6046cef8-fba5-4ff3-b3fe-949a980795a2"
+        "uid": "07e9c423-c757-457c-a7f0-6cea7a816665"
       },
       "phase": "Pending",
       "ready": false,
       "reasons": [],
       "restarts": 0,
       "started": null,
-      "uid": "d31e1257-e641-4fce-8ac9-53bc5b343cb2"
+      "uid": "dd4f39f9-377b-462d-aca5-c5401428a862"
     }
   ],
   "pvcs": [
@@ -113,11 +114,11 @@
         "apiVersion": "apps/v1",
         "kind": "Deployment",
         "name": "db",
-        "uid": "3197b914-f820-4430-8dc6-0f2b9e858717"
+        "uid": "10a14329-4749-4902-a5cb-cdb22e1d2088"
       },
       "ready": 0,
       "replicas": 1,
-      "uid": "6046cef8-fba5-4ff3-b3fe-949a980795a2",
+      "uid": "07e9c423-c757-457c-a7f0-6cea7a816665",
       "updated": 0
     }
   ],

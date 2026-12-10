@@ -20,7 +20,7 @@
       "owner": null,
       "ready": 1,
       "replicas": 1,
-      "uid": "754c36ee-29cf-407f-af4b-dcabc78954da",
+      "uid": "a113a342-a907-4295-9919-7b0fb088c043",
       "updated": 1
     }
   ],
@@ -29,57 +29,50 @@
   "events": [
     {
       "count": 1,
-      "involved": "web-ccd9d897f-76kxt",
-      "last": "2026-12-07T21:59:06Z",
-      "message": "Successfully assigned agent-chaos-12-rec/web-ccd9d897f-76kxt to agent-lab",
+      "involved": "web-ccd9d897f-cd5n7",
+      "last": "2026-12-10T15:44:41Z",
+      "message": "Successfully assigned agent-chaos-12-rec/web-ccd9d897f-cd5n7 to agent-lab",
       "reason": "Scheduled"
     },
     {
       "count": 1,
-      "involved": "web-ccd9d897f-76kxt",
-      "last": "2026-12-07T21:59:07Z",
+      "involved": "web-ccd9d897f-cd5n7",
+      "last": "2026-12-10T15:44:42Z",
       "message": "Container image \"busybox:1.36.1\" already present on machine and can be accessed by the pod",
       "reason": "Pulled"
     },
     {
       "count": 1,
-      "involved": "web-ccd9d897f-76kxt",
-      "last": "2026-12-07T21:59:08Z",
+      "involved": "web-ccd9d897f-cd5n7",
+      "last": "2026-12-10T15:44:42Z",
       "message": "Container created",
       "reason": "Created"
     },
     {
       "count": 1,
-      "involved": "web-ccd9d897f-76kxt",
-      "last": "2026-12-07T21:59:08Z",
-      "message": "Container started",
-      "reason": "Started"
-    },
-    {
-      "count": 1,
       "involved": "web-ccd9d897f",
-      "last": "2026-12-07T21:59:06Z",
-      "message": "Created pod: web-ccd9d897f-76kxt",
+      "last": "2026-12-10T15:44:41Z",
+      "message": "Created pod: web-ccd9d897f-cd5n7",
       "reason": "SuccessfulCreate"
     },
     {
       "count": 1,
       "involved": "web",
-      "last": "2026-12-07T21:59:06Z",
+      "last": "2026-12-10T15:44:41Z",
       "message": "Scaled up replica set web-ccd9d897f from 0 to 1",
       "reason": "ScalingReplicaSet"
     },
     {
       "count": 1,
       "involved": "web",
-      "last": "2026-12-07T21:59:07Z",
+      "last": "2026-12-10T15:44:41Z",
       "message": "failed to get cpu utilization: unable to get metrics for resource cpu: no metrics returned from resource metrics API",
       "reason": "FailedGetResourceMetric"
     },
     {
       "count": 1,
       "involved": "web",
-      "last": "2026-12-07T21:59:07Z",
+      "last": "2026-12-10T15:44:41Z",
       "message": "invalid metrics (1 invalid out of 1), first error is: failed to get cpu resource metric value: failed to get cpu utilization: unable to get metrics for resource cpu: no metrics returned from resource metrics API",
       "reason": "FailedComputeMetricsReplicas"
     }
@@ -107,7 +100,7 @@
         "kind": "Deployment",
         "name": "web"
       },
-      "uid": "28bd2227-4a7b-469b-8ff4-5bc30ce5d2f4"
+      "uid": "6bc02616-4a03-4346-be63-9a93682d659c"
     }
   ],
   "ingresses": [],
@@ -129,25 +122,26 @@
   "pdbs": [],
   "pods": [
     {
+      "claims": [],
       "labels": {
         "app": "web",
         "pod-template-hash": "ccd9d897f"
       },
       "last_termination": null,
-      "name": "web-ccd9d897f-76kxt",
+      "name": "web-ccd9d897f-cd5n7",
       "node": "agent-lab",
       "owner": {
         "apiVersion": "apps/v1",
         "kind": "ReplicaSet",
         "name": "web-ccd9d897f",
-        "uid": "da9a45ca-189f-4521-b7c0-54c693bccfad"
+        "uid": "fe406f51-abeb-4d7d-944c-a027b97d25b9"
       },
-      "phase": "Running",
-      "ready": true,
-      "reasons": [],
+      "phase": "Pending",
+      "ready": false,
+      "reasons": ["ContainerCreating"],
       "restarts": 0,
-      "started": "2026-12-07T21:59:06Z",
-      "uid": "a9319ceb-0bb0-4050-8ecb-8781be828663"
+      "started": "2026-12-10T15:44:41Z",
+      "uid": "9189d7ba-60b5-44d9-85ca-5fb804803692"
     }
   ],
   "pvcs": [],
@@ -161,11 +155,11 @@
         "apiVersion": "apps/v1",
         "kind": "Deployment",
         "name": "web",
-        "uid": "754c36ee-29cf-407f-af4b-dcabc78954da"
+        "uid": "a113a342-a907-4295-9919-7b0fb088c043"
       },
       "ready": 1,
       "replicas": 1,
-      "uid": "da9a45ca-189f-4521-b7c0-54c693bccfad",
+      "uid": "fe406f51-abeb-4d7d-944c-a027b97d25b9",
       "updated": 0
     }
   ],

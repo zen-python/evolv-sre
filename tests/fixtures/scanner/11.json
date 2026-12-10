@@ -20,7 +20,7 @@
       "owner": null,
       "ready": 1,
       "replicas": 1,
-      "uid": "11761ecb-601f-4f0f-b055-5a9713fbb90d",
+      "uid": "fb415f7e-f9be-48e1-82ce-f733c894f731",
       "updated": 1
     }
   ],
@@ -34,50 +34,50 @@
   "events": [
     {
       "count": 1,
-      "involved": "web-57bc7f9887-5947w",
-      "last": "2026-12-07T21:58:57Z",
-      "message": "Successfully assigned agent-chaos-11-rec/web-57bc7f9887-5947w to agent-lab",
+      "involved": "web-57bc7f9887-jdxwk",
+      "last": "2026-12-10T15:44:33Z",
+      "message": "Successfully assigned agent-chaos-11-rec/web-57bc7f9887-jdxwk to agent-lab",
       "reason": "Scheduled"
     },
     {
       "count": 1,
-      "involved": "web-57bc7f9887-5947w",
-      "last": "2026-12-07T21:58:58Z",
+      "involved": "web-57bc7f9887-jdxwk",
+      "last": "2026-12-10T15:44:34Z",
       "message": "Container image \"busybox:1.36.1\" already present on machine and can be accessed by the pod",
       "reason": "Pulled"
     },
     {
       "count": 1,
-      "involved": "web-57bc7f9887-5947w",
-      "last": "2026-12-07T21:58:58Z",
+      "involved": "web-57bc7f9887-jdxwk",
+      "last": "2026-12-10T15:44:34Z",
       "message": "Container created",
       "reason": "Created"
     },
     {
       "count": 1,
-      "involved": "web-57bc7f9887-5947w",
-      "last": "2026-12-07T21:58:58Z",
+      "involved": "web-57bc7f9887-jdxwk",
+      "last": "2026-12-10T15:44:34Z",
       "message": "Container started",
       "reason": "Started"
     },
     {
       "count": 1,
       "involved": "web-57bc7f9887",
-      "last": "2026-12-07T21:58:57Z",
-      "message": "Created pod: web-57bc7f9887-5947w",
+      "last": "2026-12-10T15:44:33Z",
+      "message": "Created pod: web-57bc7f9887-jdxwk",
       "reason": "SuccessfulCreate"
     },
     {
       "count": 1,
       "involved": "web",
-      "last": "2026-12-07T21:58:57Z",
+      "last": "2026-12-10T15:44:33Z",
       "message": "Scaled up replica set web-57bc7f9887 from 0 to 1",
       "reason": "ScalingReplicaSet"
     },
     {
       "count": 1,
       "involved": "web",
-      "last": "2026-12-07T21:58:58Z",
+      "last": "2026-12-10T15:44:34Z",
       "message": "Scheduled for sync",
       "reason": "Sync"
     }
@@ -95,7 +95,7 @@
       ],
       "name": "web",
       "owner": null,
-      "uid": "bd038bf7-c6ee-44a7-9813-854ae74fc3e1"
+      "uid": "98c3c232-4e2f-4549-9a35-2563c42f8615"
     }
   ],
   "jobs": [],
@@ -116,25 +116,26 @@
   "pdbs": [],
   "pods": [
     {
+      "claims": [],
       "labels": {
         "app": "web",
         "pod-template-hash": "57bc7f9887"
       },
       "last_termination": null,
-      "name": "web-57bc7f9887-5947w",
+      "name": "web-57bc7f9887-jdxwk",
       "node": "agent-lab",
       "owner": {
         "apiVersion": "apps/v1",
         "kind": "ReplicaSet",
         "name": "web-57bc7f9887",
-        "uid": "04b7c42a-5c86-4d91-8f46-34d6b7e2155e"
+        "uid": "0395404d-96c8-454b-971f-432389ce2748"
       },
       "phase": "Running",
       "ready": true,
       "reasons": [],
       "restarts": 0,
-      "started": "2026-12-07T21:58:57Z",
-      "uid": "36e2675e-c798-49a5-848f-63114191e5dc"
+      "started": "2026-12-10T15:44:33Z",
+      "uid": "2983aad3-5726-422d-a370-5f2bd6a1935c"
     }
   ],
   "pvcs": [],
@@ -148,17 +149,17 @@
         "apiVersion": "apps/v1",
         "kind": "Deployment",
         "name": "web",
-        "uid": "11761ecb-601f-4f0f-b055-5a9713fbb90d"
+        "uid": "fb415f7e-f9be-48e1-82ce-f733c894f731"
       },
       "ready": 1,
       "replicas": 1,
-      "uid": "04b7c42a-5c86-4d91-8f46-34d6b7e2155e",
+      "uid": "0395404d-96c8-454b-971f-432389ce2748",
       "updated": 0
     }
   ],
   "services": [
     {
-      "cluster_ip": "10.99.58.247",
+      "cluster_ip": "10.106.59.70",
       "name": "web",
       "owner": null,
       "ports": [
@@ -171,7 +172,7 @@
       "selector": {
         "app": "web"
       },
-      "uid": "da6e7c9e-6931-451c-bcc1-ed1d62995fd0"
+      "uid": "5935b5ff-cc28-4fc8-9b86-80eeb0d95fe8"
     }
   ],
   "statefulsets": []

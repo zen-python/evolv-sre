@@ -1,0 +1,87 @@
+"""UX-3's definition of done: the scanner finds every standard scenario, none on the decoy.
+
+Each fixture is one recorded snapshot (`scripts/record_scanner_fixtures.py`). The scan
+runs offline, in milliseconds, with no cluster and no model — which is the point: a
+detector that needs a live cluster to be tested is a detector nobody tests.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from evolv.chaos import expected
+from evolv.scanner.scan import sanitize, scan
+from evolv.scanner.snapshot import Snapshot
+
+FIXTURES = Path(__file__).parents[1] / "fixtures" / "scanner"
+CLUSTER_FP = "fixture"
+
+
+def snapshot_of(sid: str) -> Snapshot:
+    return Snapshot(**json.loads((FIXTURES / f"{sid}.json").read_text()))
+
+
+def issues(sid: str) -> set[str]:
+    return {finding.issue for finding in scan(snapshot_of(sid), CLUSTER_FP)}
+
+
+@pytest.mark.parametrize(
+    "sid,cls",
+    [(str(e["id"]), e["cls"]) for e in expected() if e["cls"] != "healthy"],
+    ids=lambda v: str(v),
+)
+def test_the_scanner_finds_the_scenario_its_ground_truth_names(sid, cls):
+    found = issues(sid)
+    assert cls in found, f"{sid}: expected {cls}, found {sorted(found)}"
+
+
+def test_the_scanner_finds_nothing_on_the_decoy():
+    findings = scan(snapshot_of("D1"), CLUSTER_FP)
+    assert findings == [], [(f.issue, f.workload.name, f.detail) for f in findings]
+
+
+def test_a_finding_names_the_controller_not_the_pod():
+    findings = scan(snapshot_of("02"), CLUSTER_FP)
+    oom = next(f for f in findings if f.issue == "crash_oom")
+    assert oom.workload.kind == "Deployment", oom.workload
+    assert oom.workload.name == "hog"
+
+
+def test_grouped_replicas_are_one_finding_with_a_count():
+    findings = [f for f in scan(snapshot_of("02"), CLUSTER_FP) if f.issue == "crash_oom"]
+    assert len(findings) == 1, "ten replicas are one row"
+    assert findings[0].count >= 1
+
+
+def test_ids_are_stable_across_refreshes():
+    first = {f.id for f in scan(snapshot_of("05"), CLUSTER_FP)}
+    again = {f.id for f in scan(snapshot_of("05"), CLUSTER_FP)}
+    assert first == again
+
+
+def test_an_id_changes_with_the_cluster_fingerprint():
+    here = {f.id for f in scan(snapshot_of("05"), "cluster-a")}
+    there = {f.id for f in scan(snapshot_of("05"), "cluster-b")}
+    assert here.isdisjoint(there)
+
+
+def test_severity_is_ordered_worst_first():
+    findings = scan(snapshot_of("10"), CLUSTER_FP)
+    rank = {"CRIT": 0, "WARN": 1, "INFO": 2}
+    assert [rank[f.severity] for f in findings] == sorted(rank[f.severity] for f in findings)
+
+
+def test_a_detail_is_one_short_printable_line():
+    findings = scan(snapshot_of("07"), CLUSTER_FP)
+    assert findings
+    for finding in findings:
+        assert len(finding.detail) <= 80
+        assert "\n" not in finding.detail
+
+
+def test_control_characters_are_stripped_not_escaped():
+    assert sanitize("boom\x1b[31mred\x00") == "boom [31mred"
+    assert sanitize("x" * 200) == "x" * 80
