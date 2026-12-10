@@ -12,20 +12,35 @@ import re
 from datetime import UTC, datetime
 
 from evolv.refs import ObjRef
-from evolv.scanner.classify import Match, matches
+from evolv.scanner.classify import Match, hints, matches
 from evolv.scanner.model import Finding
 from evolv.scanner.snapshot import Snapshot
 
-# Control characters are stripped rather than escaped: a detail is rendered as text, and
-# cluster strings are untrusted (SPEC-v3.1 §2.1).
-_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+# Cluster strings are untrusted and a detail is rendered as text (SPEC-v3.1 §2.1). Three
+# families have to go, and each for its own reason:
+#
+# - terminal escapes: a CSI sequence moves the cursor or repaints the screen;
+# - bidi and format controls: they reorder what a reader sees, which is how a log line can
+#   be made to read as its opposite;
+# - control characters: they break a single-line layout.
+# Square brackets are then rewritten, so no renderer can ever read a tag in the text.
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b[@-Z\\-_]")
+_BIDI = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f\x80-\x9f]")
+_BRACKETS = str.maketrans({"[": "(", "]": ")"})
 
 
 def sanitize(text: str, limit: int = 80) -> str:
-    """One line of printable text, cut to `limit` characters."""
-    flat = _CONTROL.sub(" ", text or "")
+    """One line of inert, printable text, cut to `limit` characters.
+
+    Order matters: escapes are removed before control characters, because a CSI sequence
+    contains one, and stripping it first would leave the payload behind as `[31m`.
+    """
+    flat = _ANSI.sub("", text or "")
+    flat = _BIDI.sub("", flat)
+    flat = _CONTROL.sub(" ", flat)
     flat = " ".join(flat.split())
-    return flat[:limit]
+    return flat.translate(_BRACKETS)[:limit]
 
 
 def workload_for(match: Match, snap: Snapshot) -> ObjRef:
@@ -67,6 +82,11 @@ def scan(snap: Snapshot, cluster_fp: str) -> list[Finding]:
     for match in matches(snap):
         workload = workload_for(match, snap)
         groups.setdefault((workload.key(), match.issue), []).append(match)
+    # Hints are grouped the same way and marked, so a screen can show them as something to
+    # investigate rather than as a fault.
+    for match in hints(snap):
+        workload = workload_for(match, snap)
+        groups.setdefault((workload.key(), match.issue), []).append(match)
     findings: list[Finding] = []
     for (_, issue), items in groups.items():
         head = items[0]
@@ -83,6 +103,7 @@ def scan(snap: Snapshot, cluster_fp: str) -> list[Finding]:
                 count=count,
                 signature=f"{head.kind}:{head.reason}:{issue}",
                 ready_replicas=head.ready_replicas,
+                unverified=head.unverified,
             )
         )
     rank = {"CRIT": 0, "WARN": 1, "INFO": 2}

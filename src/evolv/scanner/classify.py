@@ -15,6 +15,12 @@ from dataclasses import dataclass, field
 
 from evolv.scanner.snapshot import Snapshot
 
+# A pod that started this recently is still starting: a readiness probe that has not
+# passed yet is normal, and reporting it would put every deploy on the board.
+STARTUP_GRACE_S = 120
+# A pod being deleted for less than this is a rollout in progress, not a stuck finalizer.
+TERMINATING_GRACE_S = 60
+
 IMAGE_PULL = ("ImagePullBackOff", "ErrImagePull", "InvalidImageName")
 CONFIG = ("CreateContainerConfigError", "CreateContainerError")
 SCHEDULING_EVENTS = {
@@ -34,13 +40,36 @@ class Match:
     detail: str = ""
     subject: str = ""
     ready_replicas: int | None = None
+    # A hint the cluster cannot prove: reported, never ranked as a fault.
+    unverified: bool = False
     # The object the match came from, so a scan can group pods to their controller.
     obj: dict = field(default_factory=dict)
+
+
+def age_seconds(snap: Snapshot, stamp: object) -> float | None:
+    """How long ago `stamp` was, against the snapshot's own clock.
+
+    The clock comes from the read, not from classification time: a fixture recorded on
+    Tuesday must not look two days stale when the test runs on Thursday.
+    """
+    from datetime import UTC, datetime
+
+    if not isinstance(stamp, str) or not stamp:
+        return None
+    try:
+        then = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    now = snap.now or datetime.now(UTC)
+    return (now - then).total_seconds()
 
 
 def classify_pod(pod: dict, snap: Snapshot) -> Match | None:
     """The first thing wrong with one pod, in the order a human would look."""
     name = pod.get("name") or ""
+    deleting = age_seconds(snap, pod.get("deleting"))
+    if deleting is not None and deleting < TERMINATING_GRACE_S:
+        return None  # a pod on its way out is not a finding
     for reason in pod.get("reasons") or []:
         if reason in IMAGE_PULL:
             return Match("Pod", reason, "image_pull", f"{reason}", subject=name, obj=pod)
@@ -78,7 +107,16 @@ def classify_pod(pod: dict, snap: Snapshot) -> Match | None:
                 obj=pod,
             )
         return Match("Pod", "Pending", "scheduling_resources", "Pending", subject=name, obj=pod)
+    last = pod.get("last_termination") or {}
+    if last.get("reason") == "OOMKilled" and (pod.get("restarts") or 0) > 0:
+        # The kill is in lastState for a while before the waiting reason becomes
+        # CrashLoopBackOff, and a scanner that only reads the waiting reason is blind
+        # for exactly the window a restarted pod is most interesting.
+        return Match("Pod", "OOMKilled", "crash_oom", "OOMKilled", subject=name, obj=pod)
     if pod.get("phase") == "Running" and not pod.get("ready"):
+        started = age_seconds(snap, pod.get("started"))
+        if started is not None and started < STARTUP_GRACE_S:
+            return None  # still inside its startup grace period
         return Match("Pod", "NotReady", "probe", "Running but not ready", subject=name, obj=pod)
     return None
 
@@ -129,10 +167,12 @@ def classify_quota(quota: dict) -> Match | None:
 
 
 def classify_policy(policy: dict) -> Match | None:
-    """A deny-all Ingress policy over a namespace whose pods are healthy.
+    """A deny-all Ingress policy, offered as an unverified hint.
 
-    This is the only way 06 is visible: every pod Ready, every endpoint populated, no
-    event, and nothing wrong except that the traffic cannot arrive.
+    Nothing a pod, event or endpoint says proves that a policy is dropping traffic: the
+    pods are Ready, the endpoints are populated, and the packets simply do not arrive. So
+    this is a hint — never CRIT, always `unverified` — and the agent's job is to
+    investigate it, which is what SPEC-v3.1 §2.1 now says.
     """
     if "Ingress" not in (policy.get("types") or []):
         return None
@@ -142,17 +182,26 @@ def classify_policy(policy: dict) -> Match | None:
         "NetworkPolicy",
         "DenyAllIngress",
         "network_policy",
-        f"{policy.get('name')} denies all ingress",
+        f"{policy.get('name')} denies all ingress; no workload reports an error",
         subject=policy.get("name") or "",
         obj=policy,
+        unverified=True,
     )
 
 
+def progressing(workload: dict) -> bool:
+    """The controller is still rolling out, so fewer ready replicas is expected."""
+    for condition in workload.get("conditions") or []:
+        if condition.get("type") == "Progressing" and condition.get("status") == "True":
+            return True
+    return False
+
+
 def classify_workload(workload: dict, kind: str) -> Match | None:
-    """A controller with fewer ready replicas than it wants."""
+    """A controller that cannot reach its desired replicas, and is not on its way there."""
     desired = workload.get("replicas") or 0
     ready = workload.get("ready") or 0
-    if desired and ready < desired:
+    if desired and ready < desired and not progressing(workload):
         return Match(
             kind,
             "Unavailable",
@@ -278,10 +327,6 @@ def matches(snap: Snapshot) -> list[Match]:
             found.append(match)
     # Everything below is new detection. It comes after the rules above so that
     # `first()` keeps returning what the diagnosis returned before this change.
-    for policy in snap.networkpolicies:
-        match = classify_policy(policy)
-        if match is not None:
-            found.append(match)
     for kind, workloads in (
         ("Deployment", snap.deployments),
         ("StatefulSet", snap.statefulsets),
@@ -308,6 +353,18 @@ def matches(snap: Snapshot) -> list[Match]:
         if match is not None:
             found.append(match)
     return found
+
+
+def hints(snap: Snapshot) -> list[Match]:
+    """Unverified suggestions, offered only when the cluster reports no error at all.
+
+    A deny policy beside a failing workload is noise: the workload's own finding is what
+    to look at. Kept out of `matches()` so a hint can never change a diagnosis.
+    """
+    if matches(snap):
+        return []
+    found = [classify_policy(policy) for policy in snap.networkpolicies]
+    return [match for match in found if match is not None]
 
 
 def first(snap: Snapshot) -> tuple[str, str, str]:

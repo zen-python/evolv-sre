@@ -25,7 +25,7 @@
       "owner": null,
       "ready": 1,
       "replicas": 2,
-      "uid": "4f8261ae-18fb-4e2a-9c7a-e1c0c9162878",
+      "uid": "d56341da-7314-43fb-9292-92d50677f74b",
       "updated": 1
     }
   ],
@@ -34,85 +34,71 @@
   "events": [
     {
       "count": 1,
-      "involved": "web-85fd49cbf9-8gtm9",
-      "last": "2026-12-10T15:44:27Z",
-      "message": "Successfully assigned agent-chaos-10-rec/web-85fd49cbf9-8gtm9 to agent-lab",
+      "involved": "web-85fd49cbf9-dsbbk",
+      "last": "2026-12-10T16:29:06Z",
+      "message": "Successfully assigned agent-chaos-10-rec/web-85fd49cbf9-dsbbk to agent-lab",
       "reason": "Scheduled"
     },
     {
       "count": 1,
       "involved": "web-85fd49cbf9",
-      "last": "2026-12-10T15:44:27Z",
-      "message": "Created pod: web-85fd49cbf9-8gtm9",
+      "last": "2026-12-10T16:29:06Z",
+      "message": "Created pod: web-85fd49cbf9-dsbbk",
       "reason": "SuccessfulCreate"
     },
     {
       "count": 1,
       "involved": "web-85fd49cbf9",
-      "last": "2026-12-10T15:44:27Z",
-      "message": "Error creating: pods \"web-85fd49cbf9-r4hrc\" is forbidden: exceeded quota: compute, requested: requests.cpu=300m, used: requests.cpu=300m, limited: requests.cpu=500m",
+      "last": "2026-12-10T16:29:06Z",
+      "message": "Error creating: pods \"web-85fd49cbf9-26wn4\" is forbidden: exceeded quota: compute, requested: requests.cpu=300m, used: requests.cpu=300m, limited: requests.cpu=500m",
       "reason": "FailedCreate"
     },
     {
       "count": 1,
       "involved": "web-85fd49cbf9",
-      "last": "2026-12-10T15:44:27Z",
-      "message": "Error creating: pods \"web-85fd49cbf9-44dz2\" is forbidden: exceeded quota: compute, requested: requests.cpu=300m, used: requests.cpu=300m, limited: requests.cpu=500m",
+      "last": "2026-12-10T16:29:06Z",
+      "message": "Error creating: pods \"web-85fd49cbf9-6xdmn\" is forbidden: exceeded quota: compute, requested: requests.cpu=300m, used: requests.cpu=300m, limited: requests.cpu=500m",
       "reason": "FailedCreate"
     },
     {
       "count": 1,
       "involved": "web-85fd49cbf9",
-      "last": "2026-12-10T15:44:27Z",
-      "message": "Error creating: pods \"web-85fd49cbf9-h98hr\" is forbidden: exceeded quota: compute, requested: requests.cpu=300m, used: requests.cpu=300m, limited: requests.cpu=500m",
+      "last": "2026-12-10T16:29:06Z",
+      "message": "Error creating: pods \"web-85fd49cbf9-xrkn6\" is forbidden: exceeded quota: compute, requested: requests.cpu=300m, used: requests.cpu=300m, limited: requests.cpu=500m",
       "reason": "FailedCreate"
     },
     {
       "count": 1,
       "involved": "web-85fd49cbf9",
-      "last": "2026-12-10T15:44:27Z",
-      "message": "Error creating: pods \"web-85fd49cbf9-chn42\" is forbidden: exceeded quota: compute, requested: requests.cpu=300m, used: requests.cpu=300m, limited: requests.cpu=500m",
+      "last": "2026-12-10T16:29:06Z",
+      "message": "Error creating: pods \"web-85fd49cbf9-w8jbn\" is forbidden: exceeded quota: compute, requested: requests.cpu=300m, used: requests.cpu=300m, limited: requests.cpu=500m",
       "reason": "FailedCreate"
     },
     {
       "count": 1,
       "involved": "web-85fd49cbf9",
-      "last": "2026-12-10T15:44:27Z",
-      "message": "Error creating: pods \"web-85fd49cbf9-v8pzh\" is forbidden: exceeded quota: compute, requested: requests.cpu=300m, used: requests.cpu=300m, limited: requests.cpu=500m",
+      "last": "2026-12-10T16:29:06Z",
+      "message": "Error creating: pods \"web-85fd49cbf9-rrdpf\" is forbidden: exceeded quota: compute, requested: requests.cpu=300m, used: requests.cpu=300m, limited: requests.cpu=500m",
       "reason": "FailedCreate"
     },
     {
       "count": 1,
       "involved": "web-85fd49cbf9",
-      "last": "2026-12-10T15:44:27Z",
-      "message": "Error creating: pods \"web-85fd49cbf9-mlfw4\" is forbidden: exceeded quota: compute, requested: requests.cpu=300m, used: requests.cpu=300m, limited: requests.cpu=500m",
+      "last": "2026-12-10T16:29:06Z",
+      "message": "Error creating: pods \"web-85fd49cbf9-8shch\" is forbidden: exceeded quota: compute, requested: requests.cpu=300m, used: requests.cpu=300m, limited: requests.cpu=500m",
       "reason": "FailedCreate"
     },
     {
       "count": 1,
       "involved": "web-85fd49cbf9",
-      "last": "2026-12-10T15:44:27Z",
-      "message": "Error creating: pods \"web-85fd49cbf9-n6dnf\" is forbidden: exceeded quota: compute, requested: requests.cpu=300m, used: requests.cpu=300m, limited: requests.cpu=500m",
-      "reason": "FailedCreate"
-    },
-    {
-      "count": 1,
-      "involved": "web-85fd49cbf9",
-      "last": "2026-12-10T15:44:28Z",
-      "message": "Error creating: pods \"web-85fd49cbf9-wf4k2\" is forbidden: exceeded quota: compute, requested: requests.cpu=300m, used: requests.cpu=300m, limited: requests.cpu=500m",
-      "reason": "FailedCreate"
-    },
-    {
-      "count": 1,
-      "involved": "web-85fd49cbf9",
-      "last": "2026-12-10T15:44:28Z",
-      "message": "Error creating: pods \"web-85fd49cbf9-9dlcm\" is forbidden: exceeded quota: compute, requested: requests.cpu=300m, used: requests.cpu=300m, limited: requests.cpu=500m",
+      "last": "2026-12-10T16:29:06Z",
+      "message": "Error creating: pods \"web-85fd49cbf9-rr8dn\" is forbidden: exceeded quota: compute, requested: requests.cpu=300m, used: requests.cpu=300m, limited: requests.cpu=500m",
       "reason": "FailedCreate"
     },
     {
       "count": 1,
       "involved": "web",
-      "last": "2026-12-10T15:44:27Z",
+      "last": "2026-12-10T16:29:06Z",
       "message": "Scaled up replica set web-85fd49cbf9 from 0 to 2",
       "reason": "ScalingReplicaSet"
     }
@@ -134,29 +120,31 @@
       "name": "agent-lab"
     }
   ],
+  "now": "2026-12-10T16:29:06.550702+00:00",
   "pdbs": [],
   "pods": [
     {
       "claims": [],
+      "deleting": null,
       "labels": {
         "app": "web",
         "pod-template-hash": "85fd49cbf9"
       },
       "last_termination": null,
-      "name": "web-85fd49cbf9-8gtm9",
+      "name": "web-85fd49cbf9-dsbbk",
       "node": "agent-lab",
       "owner": {
         "apiVersion": "apps/v1",
         "kind": "ReplicaSet",
         "name": "web-85fd49cbf9",
-        "uid": "b856090c-ee45-47c3-8a0a-f0c1ef814fe7"
+        "uid": "22fd8114-6396-405e-82c2-8d38f91ee996"
       },
       "phase": "Pending",
       "ready": false,
       "reasons": ["ContainerCreating"],
       "restarts": 0,
-      "started": "2026-12-10T15:44:27Z",
-      "uid": "787a70a7-dfca-48be-9991-a9a1a31a02f8"
+      "started": "2026-12-10T16:29:06Z",
+      "uid": "1c4c8c44-8a88-45f8-96c2-5af8da900172"
     }
   ],
   "pvcs": [],
@@ -181,11 +169,11 @@
         "apiVersion": "apps/v1",
         "kind": "Deployment",
         "name": "web",
-        "uid": "4f8261ae-18fb-4e2a-9c7a-e1c0c9162878"
+        "uid": "d56341da-7314-43fb-9292-92d50677f74b"
       },
       "ready": 1,
       "replicas": 2,
-      "uid": "b856090c-ee45-47c3-8a0a-f0c1ef814fe7",
+      "uid": "22fd8114-6396-405e-82c2-8d38f91ee996",
       "updated": 0
     }
   ],

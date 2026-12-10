@@ -8,6 +8,7 @@ must scan well inside the 10 s refresh the screen runs on.
 
 from __future__ import annotations
 
+import asyncio
 import time
 import tracemalloc
 
@@ -25,7 +26,7 @@ from evolv.scanner.classify import (
     classify_workload,
 )
 from evolv.scanner.scan import scan
-from evolv.scanner.snapshot import Snapshot
+from evolv.scanner.snapshot import Snapshot, triage_snapshot
 
 # Measured: 1.5 ms healthy, 22 ms with every pod crashing. The budget is 40x the
 # measurement, so a regression is caught and a slow CI machine is not a failure.
@@ -175,3 +176,144 @@ def test_a_second_scan_of_the_same_cluster_is_stable():
     first = [(f.id, f.count) for f in scan(snap, "fp")]
     second = [(f.id, f.count) for f in scan(snap, "fp")]
     assert first == second
+
+
+# ---- through the paged broker path, with redaction ------------------------
+
+
+def _raw_pod(i: int, controller: int) -> dict:
+    return {
+        "metadata": {
+            "name": f"web-{controller:03d}-6f9c-{i:05d}",
+            "uid": f"uid-pod-{i}",
+            "namespace": "big",
+            "labels": {"app": f"web-{controller:03d}"},
+            "ownerReferences": [
+                {
+                    "kind": "ReplicaSet",
+                    "name": f"web-{controller:03d}-6f9c",
+                    "uid": f"uid-rs-{controller}",
+                    "controller": True,
+                }
+            ],
+        },
+        "spec": {"nodeName": "node-1"},
+        "status": {
+            "phase": "Running",
+            "startTime": "2026-03-01T00:00:00Z",
+            "containerStatuses": [
+                {
+                    "ready": False,
+                    "restartCount": 4,
+                    "state": {"waiting": {"reason": "CrashLoopBackOff"}},
+                    "lastState": {"terminated": {"reason": "OOMKilled", "exitCode": 137}},
+                    "env": [{"name": "TOKEN", "value": "s3cr3t-canary-value"}],
+                }
+            ],
+        },
+    }
+
+
+def _paged_broker(pods: int, page: int = 500):
+    """A broker that pages like the API server and redacts like the broker does.
+
+    The budget is measured around the whole path — paged fetch, redaction and scan —
+    because that is what a refresh costs. Timing the in-memory classification alone
+    measures the smallest part of the work and hides the cost that can regress.
+    """
+    from evolv.security.redact import redact_object
+
+    replicasets = [
+        {
+            "metadata": {
+                "name": f"web-{d:03d}-6f9c",
+                "uid": f"uid-rs-{d}",
+                "ownerReferences": [
+                    {
+                        "kind": "Deployment",
+                        "name": f"web-{d:03d}",
+                        "uid": f"uid-dep-{d}",
+                        "controller": True,
+                    }
+                ],
+            }
+        }
+        for d in range(CONTROLLERS)
+    ]
+    deployments = [
+        {
+            "metadata": {"name": f"web-{d:03d}", "uid": f"uid-dep-{d}"},
+            "spec": {"replicas": 40},
+            "status": {"readyReplicas": 0, "availableReplicas": 0, "conditions": []},
+        }
+        for d in range(CONTROLLERS)
+    ]
+    pages: dict[str, list[dict]] = {
+        "/apis/apps/v1/namespaces/big/replicasets": replicasets,
+        "/apis/apps/v1/namespaces/big/deployments": deployments,
+    }
+    calls: list[str] = []
+
+    async def fetch(path: str) -> dict:
+        calls.append(path)
+        base, _, query = path.partition("?")
+        params = dict(part.split("=", 1) for part in query.split("&") if "=" in part)
+        if base.endswith("/pods"):
+            start = int(params.get("continue") or 0)
+            chunk = [
+                redact_object(_raw_pod(i, i % CONTROLLERS))
+                for i in range(start, min(start + page, pods))
+            ]
+            meta = {"continue": str(start + page)} if start + page < pods else {}
+            return {"items": chunk, "metadata": meta}
+        return {"items": pages.get(base, [])}
+
+    return fetch, calls
+
+
+def test_a_paged_refresh_with_redaction_stays_inside_the_budget():
+    """The number SPEC-v3.1 §258 asks for, measured over the path a refresh takes."""
+    fetch, calls = _paged_broker(PODS)
+    tracemalloc.start()
+    start = time.perf_counter()
+    snap = asyncio.run(triage_snapshot(fetch, "big"))
+    findings = scan(snap, "fp")
+    elapsed = time.perf_counter() - start
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+
+    assert len(snap.pods) == PODS, "every page must be followed"
+    assert len([c for c in calls if c.startswith("/api/v1/namespaces/big/pods")]) > 1
+    # Two distinct findings per controller: the crash and the rollout that cannot fill.
+    # Grouping is by (workload, issue), so neither absorbs the other.
+    crashes = [f for f in findings if f.issue == "crash_oom"]
+    assert len(crashes) == CONTROLLERS and all(f.count == PODS // CONTROLLERS for f in crashes)
+    assert len(findings) == 2 * CONTROLLERS
+    assert elapsed < SCAN_BUDGET_S, f"{elapsed:.3f}s for {PODS} pods over {len(calls)} reads"
+    assert peak / 1e6 < PEAK_BUDGET_MB, f"{peak / 1e6:.1f}MB peak"
+
+
+def test_a_refresh_never_carries_a_redacted_value_into_a_finding():
+    fetch, _ = _paged_broker(PODS)
+    snap = asyncio.run(triage_snapshot(fetch, "big"))
+    rendered = " ".join(f.detail for f in scan(snap, "fp"))
+    assert "s3cr3t-canary-value" not in rendered
+    assert "s3cr3t-canary-value" not in str(snap.as_dict())
+
+
+def test_the_paged_read_stops_at_the_page_bound():
+    """A continue token that never ends must not loop forever."""
+    from evolv.scanner.snapshot import MAX_PAGES
+
+    async def fetch(path: str) -> dict:
+        base = path.split("?")[0]
+        if base.endswith("/pods"):
+            return {
+                "items": [{"metadata": {"name": "p"}, "status": {}}],
+                "metadata": {"continue": "always"},
+            }
+        return {"items": []}
+
+    snap = asyncio.run(triage_snapshot(fetch, "big"))
+    assert len(snap.pods) == MAX_PAGES
+    assert any("stopped after" in e for e in snap.errors)

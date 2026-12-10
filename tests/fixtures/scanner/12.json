@@ -20,7 +20,7 @@
       "owner": null,
       "ready": 1,
       "replicas": 1,
-      "uid": "a113a342-a907-4295-9919-7b0fb088c043",
+      "uid": "f8ee1e3c-3248-49f4-bdb9-266ed7395ca9",
       "updated": 1
     }
   ],
@@ -29,50 +29,36 @@
   "events": [
     {
       "count": 1,
-      "involved": "web-ccd9d897f-cd5n7",
-      "last": "2026-12-10T15:44:41Z",
-      "message": "Successfully assigned agent-chaos-12-rec/web-ccd9d897f-cd5n7 to agent-lab",
+      "involved": "web-ccd9d897f-95gbl",
+      "last": "2026-12-10T16:29:17Z",
+      "message": "Successfully assigned agent-chaos-12-rec/web-ccd9d897f-95gbl to agent-lab",
       "reason": "Scheduled"
     },
     {
       "count": 1,
-      "involved": "web-ccd9d897f-cd5n7",
-      "last": "2026-12-10T15:44:42Z",
-      "message": "Container image \"busybox:1.36.1\" already present on machine and can be accessed by the pod",
-      "reason": "Pulled"
-    },
-    {
-      "count": 1,
-      "involved": "web-ccd9d897f-cd5n7",
-      "last": "2026-12-10T15:44:42Z",
-      "message": "Container created",
-      "reason": "Created"
-    },
-    {
-      "count": 1,
       "involved": "web-ccd9d897f",
-      "last": "2026-12-10T15:44:41Z",
-      "message": "Created pod: web-ccd9d897f-cd5n7",
+      "last": "2026-12-10T16:29:17Z",
+      "message": "Created pod: web-ccd9d897f-95gbl",
       "reason": "SuccessfulCreate"
     },
     {
       "count": 1,
       "involved": "web",
-      "last": "2026-12-10T15:44:41Z",
+      "last": "2026-12-10T16:29:17Z",
       "message": "Scaled up replica set web-ccd9d897f from 0 to 1",
       "reason": "ScalingReplicaSet"
     },
     {
       "count": 1,
       "involved": "web",
-      "last": "2026-12-10T15:44:41Z",
+      "last": "2026-12-10T16:29:17Z",
       "message": "failed to get cpu utilization: unable to get metrics for resource cpu: no metrics returned from resource metrics API",
       "reason": "FailedGetResourceMetric"
     },
     {
       "count": 1,
       "involved": "web",
-      "last": "2026-12-10T15:44:41Z",
+      "last": "2026-12-10T16:29:17Z",
       "message": "invalid metrics (1 invalid out of 1), first error is: failed to get cpu resource metric value: failed to get cpu utilization: unable to get metrics for resource cpu: no metrics returned from resource metrics API",
       "reason": "FailedComputeMetricsReplicas"
     }
@@ -100,7 +86,7 @@
         "kind": "Deployment",
         "name": "web"
       },
-      "uid": "6bc02616-4a03-4346-be63-9a93682d659c"
+      "uid": "bf2d641a-e447-4f2f-b9b0-1d272f4e0a26"
     }
   ],
   "ingresses": [],
@@ -119,29 +105,31 @@
       "name": "agent-lab"
     }
   ],
+  "now": "2026-12-10T16:29:17.995074+00:00",
   "pdbs": [],
   "pods": [
     {
       "claims": [],
+      "deleting": null,
       "labels": {
         "app": "web",
         "pod-template-hash": "ccd9d897f"
       },
       "last_termination": null,
-      "name": "web-ccd9d897f-cd5n7",
+      "name": "web-ccd9d897f-95gbl",
       "node": "agent-lab",
       "owner": {
         "apiVersion": "apps/v1",
         "kind": "ReplicaSet",
         "name": "web-ccd9d897f",
-        "uid": "fe406f51-abeb-4d7d-944c-a027b97d25b9"
+        "uid": "758a111c-a1bd-470d-a3fb-e3684517cd0f"
       },
       "phase": "Pending",
       "ready": false,
       "reasons": ["ContainerCreating"],
       "restarts": 0,
-      "started": "2026-12-10T15:44:41Z",
-      "uid": "9189d7ba-60b5-44d9-85ca-5fb804803692"
+      "started": "2026-12-10T16:29:17Z",
+      "uid": "6424783a-eb73-40a8-a350-308b82a6316f"
     }
   ],
   "pvcs": [],
@@ -155,11 +143,11 @@
         "apiVersion": "apps/v1",
         "kind": "Deployment",
         "name": "web",
-        "uid": "a113a342-a907-4295-9919-7b0fb088c043"
+        "uid": "f8ee1e3c-3248-49f4-bdb9-266ed7395ca9"
       },
       "ready": 1,
       "replicas": 1,
-      "uid": "fe406f51-abeb-4d7d-944c-a027b97d25b9",
+      "uid": "758a111c-a1bd-470d-a3fb-e3684517cd0f",
       "updated": 0
     }
   ],

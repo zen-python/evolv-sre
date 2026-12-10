@@ -13,10 +13,27 @@ from typing import Protocol
 STOPWORDS = {"the", "a", "an", "of", "in", "on", "is", "are", "and", "or", "to", "for", "with"}
 
 
+# Bumped when the classification changes: a stored runbook keeps the version
+# it was written with, so a miss is visible rather than silent.
+SIGNATURE_VERSION = 2
+
+
 def signature(kind: str, reason: str, error_class: str) -> str:
-    """Deterministic failure signature: never derived from free model text."""
+    """Deterministic failure signature: never derived from free model text.
+
+    The version is part of the key. When the classification changes — as it did when
+    `crash_exit_137` became `crash_exit` — a stored runbook is not silently missed as if
+    it had never been written: its signature carries the older version, and
+    `signature_version_of` says so.
+    """
     norm = lambda s: re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")  # noqa: E731
-    return f"{norm(kind)}|{norm(reason)}|{norm(error_class)}"
+    return f"v{SIGNATURE_VERSION}|{norm(kind)}|{norm(reason)}|{norm(error_class)}"
+
+
+def signature_version_of(signature_text: str) -> int | None:
+    """The version a stored signature was written with, or None if it carries none."""
+    match = re.match(r"^v(\d+)\|", signature_text or "")
+    return int(match.group(1)) if match else None
 
 
 @dataclass

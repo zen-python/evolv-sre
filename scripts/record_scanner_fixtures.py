@@ -54,7 +54,7 @@ async def fetch(path: str) -> dict:
 
 async def snapshot_for(ns: str) -> dict:
     READ_PATHS.clear()
-    return (await triage_snapshot(fetch, ns)).as_dict()
+    return (await triage_snapshot(fetch, ns)).as_dict(clock=True)
 
 
 def main() -> int:
@@ -70,7 +70,9 @@ def main() -> int:
             wait_for(
                 lambda ns=ns, e=entry: observe(CONTEXT, ns, e),
                 entry.get("precondition") or {},
-                timeout_s=90,
+                # Some faults are only visible once they have persisted: a pod has to be
+                # past its startup grace before a failing probe is a fault.
+                timeout_s=240,
                 interval_s=3,
             )
             data = asyncio.run(snapshot_for(ns))

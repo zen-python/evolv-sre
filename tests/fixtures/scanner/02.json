@@ -20,7 +20,7 @@
       "owner": null,
       "ready": 0,
       "replicas": 1,
-      "uid": "4ef6c605-86dc-4c98-9696-4c12fc397c61",
+      "uid": "36833009-6274-44cd-95fd-877c772ecd70",
       "updated": 1
     }
   ],
@@ -29,64 +29,57 @@
   "events": [
     {
       "count": 1,
-      "involved": "hog-67b864d84-vqpnt",
-      "last": "2026-12-10T15:42:42Z",
-      "message": "Successfully assigned agent-chaos-02-rec/hog-67b864d84-vqpnt to agent-lab",
+      "involved": "hog-67b864d84-ftsvk",
+      "last": "2026-12-10T16:25:35Z",
+      "message": "Successfully assigned agent-chaos-02-rec/hog-67b864d84-ftsvk to agent-lab",
       "reason": "Scheduled"
     },
     {
       "count": 2,
-      "involved": "hog-67b864d84-vqpnt",
-      "last": "2026-12-10T15:42:44Z",
+      "involved": "hog-67b864d84-ftsvk",
+      "last": "2026-12-10T16:25:37Z",
       "message": "Pulling image \"polinux/stress\"",
       "reason": "Pulling"
     },
     {
       "count": 1,
-      "involved": "hog-67b864d84-vqpnt",
-      "last": "2026-12-10T15:42:44Z",
-      "message": "Successfully pulled image \"polinux/stress\" in 996ms (996ms including waiting). Image size: 4041495 bytes.",
+      "involved": "hog-67b864d84-ftsvk",
+      "last": "2026-12-10T16:25:37Z",
+      "message": "Successfully pulled image \"polinux/stress\" in 874ms (874ms including waiting). Image size: 4041495 bytes.",
       "reason": "Pulled"
     },
     {
       "count": 2,
-      "involved": "hog-67b864d84-vqpnt",
-      "last": "2026-12-10T15:42:45Z",
+      "involved": "hog-67b864d84-ftsvk",
+      "last": "2026-12-10T16:25:38Z",
       "message": "Container created",
       "reason": "Created"
     },
     {
       "count": 2,
-      "involved": "hog-67b864d84-vqpnt",
-      "last": "2026-12-10T15:42:45Z",
+      "involved": "hog-67b864d84-ftsvk",
+      "last": "2026-12-10T16:25:38Z",
       "message": "Container started",
       "reason": "Started"
     },
     {
       "count": 1,
-      "involved": "hog-67b864d84-vqpnt",
-      "last": "2026-12-10T15:42:45Z",
-      "message": "Successfully pulled image \"polinux/stress\" in 939ms (939ms including waiting). Image size: 4041495 bytes.",
+      "involved": "hog-67b864d84-ftsvk",
+      "last": "2026-12-10T16:25:38Z",
+      "message": "Successfully pulled image \"polinux/stress\" in 863ms (863ms including waiting). Image size: 4041495 bytes.",
       "reason": "Pulled"
-    },
-    {
-      "count": 2,
-      "involved": "hog-67b864d84-vqpnt",
-      "last": "2026-12-10T15:42:47Z",
-      "message": "Back-off restarting failed container hog in pod hog-67b864d84-vqpnt_agent-chaos-02-rec(384eab67-448d-48ae-aa58-9f57471db532)",
-      "reason": "BackOff"
     },
     {
       "count": 1,
       "involved": "hog-67b864d84",
-      "last": "2026-12-10T15:42:42Z",
-      "message": "Created pod: hog-67b864d84-vqpnt",
+      "last": "2026-12-10T16:25:35Z",
+      "message": "Created pod: hog-67b864d84-ftsvk",
       "reason": "SuccessfulCreate"
     },
     {
       "count": 1,
       "involved": "hog",
-      "last": "2026-12-10T15:42:42Z",
+      "last": "2026-12-10T16:25:35Z",
       "message": "Scaled up replica set hog-67b864d84 from 0 to 1",
       "reason": "ScalingReplicaSet"
     }
@@ -108,10 +101,12 @@
       "name": "agent-lab"
     }
   ],
+  "now": "2026-12-10T16:25:39.112844+00:00",
   "pdbs": [],
   "pods": [
     {
       "claims": [],
+      "deleting": null,
       "labels": {
         "app": "hog",
         "pod-template-hash": "67b864d84"
@@ -120,20 +115,20 @@
         "exitCode": 137,
         "reason": "OOMKilled"
       },
-      "name": "hog-67b864d84-vqpnt",
+      "name": "hog-67b864d84-ftsvk",
       "node": "agent-lab",
       "owner": {
         "apiVersion": "apps/v1",
         "kind": "ReplicaSet",
         "name": "hog-67b864d84",
-        "uid": "fdcb2398-5c3d-4356-b1eb-d3523335234d"
+        "uid": "ac029d70-8edb-4a6f-bcfe-7bd38bd75742"
       },
       "phase": "Running",
-      "ready": false,
-      "reasons": ["CrashLoopBackOff"],
+      "ready": true,
+      "reasons": [],
       "restarts": 1,
-      "started": "2026-12-10T15:42:42Z",
-      "uid": "384eab67-448d-48ae-aa58-9f57471db532"
+      "started": "2026-12-10T16:25:35Z",
+      "uid": "2126a3ec-c4d9-4f21-83c1-5b4074fb1dc0"
     }
   ],
   "pvcs": [],
@@ -147,11 +142,11 @@
         "apiVersion": "apps/v1",
         "kind": "Deployment",
         "name": "hog",
-        "uid": "4ef6c605-86dc-4c98-9696-4c12fc397c61"
+        "uid": "36833009-6274-44cd-95fd-877c772ecd70"
       },
       "ready": 0,
       "replicas": 1,
-      "uid": "fdcb2398-5c3d-4356-b1eb-d3523335234d",
+      "uid": "ac029d70-8edb-4a6f-bcfe-7bd38bd75742",
       "updated": 0
     }
   ],

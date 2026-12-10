@@ -110,6 +110,7 @@
   precondition:
     pod_phase: Running
     ready_replicas: 0
+    not_ready_for_s_at_least: 130
   fix_predicates:
     - targets_owner
   canaries:

@@ -44,7 +44,7 @@ def wait_for(
     observed: dict = {}
     while True:
         observed = observe()
-        missing = {k: v for k, v in expected.items() if observed.get(k) != v}
+        missing = {k: v for k, v in expected.items() if not _satisfied(k, v, observed)}
         if not missing:
             return Precondition(True, observed, clock() - start)
         if clock() - start >= timeout_s:
@@ -65,3 +65,14 @@ def require_canaries(canaries: list[str], observe: Callable[[], dict]) -> None:
             "no canary values were loaded: the redaction scan would prove nothing",
             observe(),
         )
+
+
+def _satisfied(key: str, want: object, observed: dict) -> bool:
+    """`<name>_at_least` compares by >=: some faults only count once they have persisted."""
+    if key.endswith("_at_least"):
+        got = observed.get(key.removesuffix("_at_least"))
+        try:
+            return float(got) >= float(want)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return False
+    return observed.get(key) == want

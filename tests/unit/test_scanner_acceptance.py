@@ -21,7 +21,7 @@ CLUSTER_FP = "fixture"
 
 
 def snapshot_of(sid: str) -> Snapshot:
-    return Snapshot(**json.loads((FIXTURES / f"{sid}.json").read_text()))
+    return Snapshot.from_dict(json.loads((FIXTURES / f"{sid}.json").read_text()))
 
 
 def issues(sid: str) -> set[str]:
@@ -83,5 +83,18 @@ def test_a_detail_is_one_short_printable_line():
 
 
 def test_control_characters_are_stripped_not_escaped():
-    assert sanitize("boom\x1b[31mred\x00") == "boom [31mred"
+    assert sanitize("boom\x1b[31mred\x00") == "boomred"
     assert sanitize("x" * 200) == "x" * 80
+
+
+def test_06_is_reported_as_a_hint_the_agent_must_investigate():
+    """No pod, event or endpoint proves a policy blackhole, so it is never ranked as a fault."""
+    findings = [f for f in scan(snapshot_of("06"), CLUSTER_FP) if f.issue == "network_policy"]
+    assert findings, "the hint is the only signal this scenario has"
+    assert all(f.unverified and f.severity != "CRIT" for f in findings)
+
+
+def test_a_hint_sorts_after_every_real_finding():
+    for sid in [str(e["id"]) for e in expected()]:
+        states = [f.unverified for f in scan(snapshot_of(sid), CLUSTER_FP)]
+        assert states == sorted(states), f"{sid}: a hint must come last"

@@ -39,7 +39,9 @@ CRIT = frozenset(
 INFO = frozenset({"autoscaling", "healthy"})
 
 
-def severity_for(issue: str, *, ready_replicas: int | None = None) -> Severity:
+def severity_for(
+    issue: str, *, ready_replicas: int | None = None, unverified: bool = False
+) -> Severity:
     """CRIT when no ready capacity or a data path is down, WARN when degraded.
 
     A workload that still has ready replicas is degraded, not down, whatever its class:
@@ -47,6 +49,10 @@ def severity_for(issue: str, *, ready_replicas: int | None = None) -> Severity:
     """
     if issue in INFO:
         return "INFO"
+    if unverified:
+        # A hint the cluster cannot prove is never ranked as a fault: the worst it can be
+        # is a warning that something is worth investigating.
+        return "WARN"
     if ready_replicas is not None and ready_replicas > 0:
         return "WARN"
     return "CRIT" if issue in CRIT else "WARN"
@@ -70,6 +76,9 @@ class Finding(BaseModel):
     signature: str = ""
     state: State = "new"
     last_diagnosis: datetime | None = None
+    unverified: bool = Field(
+        default=False, description="a hint the cluster cannot prove; never CRIT"
+    )
 
     @classmethod
     def build(
@@ -85,10 +94,11 @@ class Finding(BaseModel):
         ready_replicas: int | None = None,
         state: State = "new",
         last_diagnosis: datetime | None = None,
+        unverified: bool = False,
     ) -> Finding:
         return cls(
             id=finding_id(cluster_fp, workload, issue),
-            severity=severity_for(issue, ready_replicas=ready_replicas),
+            severity=severity_for(issue, ready_replicas=ready_replicas, unverified=unverified),
             issue=issue,
             workload=workload,
             namespace=workload.namespace,
@@ -98,4 +108,5 @@ class Finding(BaseModel):
             signature=signature,
             state=state,
             last_diagnosis=last_diagnosis,
+            unverified=unverified,
         )

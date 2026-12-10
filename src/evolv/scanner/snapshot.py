@@ -9,11 +9,20 @@ are kept in step.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from urllib.parse import quote
+
+# A page size the API server accepts, and a bound so a runaway continue token cannot loop.
+PAGE_SIZE = 500
+MAX_PAGES = 40
 
 
 @dataclass
 class Snapshot:
     namespace: str
+    # When the read happened: age-based rules (a pod still starting, one just deleted)
+    # are meaningless against the wall clock at classification time.
+    now: datetime | None = None
     pods: list[dict] = field(default_factory=list)
     events: list[dict] = field(default_factory=list)
     endpoints: list[dict] = field(default_factory=list)
@@ -34,8 +43,23 @@ class Snapshot:
     deployments: list[dict] = field(default_factory=list)
     networkpolicies: list[dict] = field(default_factory=list)
 
-    def as_dict(self) -> dict:
-        return {
+    @classmethod
+    def from_dict(cls, data: dict) -> Snapshot:
+        """Rebuild a recorded snapshot, parsing the clock back into a datetime.
+
+        Without this a fixture's `now` is a string, and every age comparison silently
+        becomes a TypeError at the first classification.
+        """
+        fields = dict(data)
+        raw = fields.get("now")
+        if isinstance(raw, str) and raw:
+            fields["now"] = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        return cls(**fields)
+
+    def as_dict(self, *, clock: bool = False) -> dict:
+        """The snapshot as data. The clock is opt-in: a prompt that carried it would differ
+        between two runs of the same scenario, which is exactly what strict replay forbids."""
+        out = {
             "namespace": self.namespace,
             "pods": self.pods,
             "events": self.events,
@@ -56,9 +80,12 @@ class Snapshot:
             "networkpolicies": self.networkpolicies,
             "errors": self.errors,
         }
+        if clock:
+            out["now"] = self.now.isoformat() if self.now else None
+        return out
 
     def owner_of(self, pod: dict) -> dict | None:
-        """The controller a pod belongs to: ReplicaSet -> Deployment, or the kind itself.
+        """The controller a pod belongs to: ReplicaSet -> Deployment, Job -> CronJob.
 
         Ten crashing replicas are one finding about the Deployment that owns them, so the
         hop through the ReplicaSet is resolved here rather than guessed from a pod name:
@@ -67,12 +94,13 @@ class Snapshot:
         ref = pod.get("owner") or {}
         if not ref:
             return None
-        if ref.get("kind") != "ReplicaSet":
+        source = {"ReplicaSet": self.replicasets, "Job": self.jobs}.get(str(ref.get("kind")))
+        if source is None:
             return ref
-        rs = next((r for r in self.replicasets if r.get("name") == ref.get("name")), None)
-        if rs is None:
+        holder = next((o for o in source if o.get("name") == ref.get("name")), None)
+        if holder is None:
             return ref
-        return (rs.get("owner") or {}) or ref
+        return (holder.get("owner") or {}) or ref
 
 
 def ingress_backends(ingress: dict) -> list[tuple[str, int | None, str | None]]:
@@ -135,6 +163,7 @@ def _pod_summary(p: dict) -> dict:
         "uid": (p.get("metadata") or {}).get("uid"),
         "owner": _owner_ref(p),
         "started": (status.get("startTime") or None),
+        "deleting": (p.get("metadata") or {}).get("deletionTimestamp"),
         "phase": status.get("phase"),
         "reasons": [r for r in waiting if r],
         "restarts": sum(c.get("restartCount", 0) for c in containers),
@@ -152,15 +181,28 @@ def _pod_summary(p: dict) -> dict:
 
 async def triage_snapshot(fetch, namespace: str, target: str | None = None) -> Snapshot:
     """fetch(path) -> dict, already redacted by the broker."""
-    snap = Snapshot(namespace=namespace)
+    snap = Snapshot(namespace=namespace, now=datetime.now(UTC))
 
     async def probe(name: str, path: str, sink: list) -> None:
-        try:
-            data = await fetch(path)
-        except Exception as exc:
-            snap.errors.append(f"{name}: {exc}")
-            return
-        sink.extend(data.get("items") or [])
+        """Read a collection, following continue tokens.
+
+        The screen refreshes every 10 s and the RBAC has no `watch`, so a namespace with
+        thousands of pods is read in pages (SPEC-v3.1 §2.1). One unpaged GET would either
+        time out or return a truncated list that looks like an empty cluster.
+        """
+        cont: str | None = None
+        for _ in range(MAX_PAGES):
+            query = f"?limit={PAGE_SIZE}" + (f"&continue={quote(cont)}" if cont else "")
+            try:
+                data = await fetch(f"{path}{query}")
+            except Exception as exc:
+                snap.errors.append(f"{name}: {exc}")
+                return
+            sink.extend(data.get("items") or [])
+            cont = (data.get("metadata") or {}).get("continue")
+            if not cont:
+                return
+        snap.errors.append(f"{name}: stopped after {MAX_PAGES} pages")
 
     await probe("pods", f"/api/v1/namespaces/{namespace}/pods", snap.pods)
     snap.pods = [_pod_summary(p) for p in snap.pods]

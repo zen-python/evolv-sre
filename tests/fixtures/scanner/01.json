@@ -20,7 +20,7 @@
       "owner": null,
       "ready": 0,
       "replicas": 1,
-      "uid": "3380a0a7-62bd-4963-acc6-7a8c348cf80e",
+      "uid": "1bcb2f7e-7955-455a-96ba-146ba307fc0b",
       "updated": 1
     }
   ],
@@ -29,57 +29,57 @@
   "events": [
     {
       "count": 1,
-      "involved": "api-7fdd787785-8g2ss",
-      "last": "2026-12-10T15:42:19Z",
-      "message": "Successfully assigned agent-chaos-01-rec/api-7fdd787785-8g2ss to agent-lab",
+      "involved": "api-7fdd787785-n4c9s",
+      "last": "2026-12-10T16:25:15Z",
+      "message": "Successfully assigned agent-chaos-01-rec/api-7fdd787785-n4c9s to agent-lab",
       "reason": "Scheduled"
     },
     {
       "count": 2,
-      "involved": "api-7fdd787785-8g2ss",
-      "last": "2026-12-10T15:42:34Z",
+      "involved": "api-7fdd787785-n4c9s",
+      "last": "2026-12-10T16:25:30Z",
       "message": "Pulling image \"busybox:1.36.1-does-not-exist\"",
       "reason": "Pulling"
     },
     {
       "count": 2,
-      "involved": "api-7fdd787785-8g2ss",
-      "last": "2026-12-10T15:42:35Z",
+      "involved": "api-7fdd787785-n4c9s",
+      "last": "2026-12-10T16:25:31Z",
       "message": "Failed to pull image \"busybox:1.36.1-does-not-exist\": rpc error: code = NotFound desc = failed to pull and unpack image \"docker.io/library/busybox:1.36.1-does-not-exist\": failed to resolve reference \"docker.io/library/busybox:1.36.1-does-not-exist\": docker.io/library/busybox:1.36.1-does-not-exist: n",
       "reason": "Failed"
     },
     {
       "count": 2,
-      "involved": "api-7fdd787785-8g2ss",
-      "last": "2026-12-10T15:42:35Z",
+      "involved": "api-7fdd787785-n4c9s",
+      "last": "2026-12-10T16:25:31Z",
       "message": "Error: ErrImagePull",
       "reason": "Failed"
     },
     {
       "count": 1,
-      "involved": "api-7fdd787785-8g2ss",
-      "last": "2026-12-10T15:42:23Z",
+      "involved": "api-7fdd787785-n4c9s",
+      "last": "2026-12-10T16:25:17Z",
       "message": "Back-off pulling image \"busybox:1.36.1-does-not-exist\"",
       "reason": "BackOff"
     },
     {
       "count": 1,
-      "involved": "api-7fdd787785-8g2ss",
-      "last": "2026-12-10T15:42:23Z",
+      "involved": "api-7fdd787785-n4c9s",
+      "last": "2026-12-10T16:25:17Z",
       "message": "Error: ImagePullBackOff",
       "reason": "Failed"
     },
     {
       "count": 1,
       "involved": "api-7fdd787785",
-      "last": "2026-12-10T15:42:19Z",
-      "message": "Created pod: api-7fdd787785-8g2ss",
+      "last": "2026-12-10T16:25:15Z",
+      "message": "Created pod: api-7fdd787785-n4c9s",
       "reason": "SuccessfulCreate"
     },
     {
       "count": 1,
       "involved": "api",
-      "last": "2026-12-10T15:42:19Z",
+      "last": "2026-12-10T16:25:15Z",
       "message": "Scaled up replica set api-7fdd787785 from 0 to 1",
       "reason": "ScalingReplicaSet"
     }
@@ -101,29 +101,31 @@
       "name": "agent-lab"
     }
   ],
+  "now": "2026-12-10T16:25:31.802658+00:00",
   "pdbs": [],
   "pods": [
     {
       "claims": [],
+      "deleting": null,
       "labels": {
         "app": "api",
         "pod-template-hash": "7fdd787785"
       },
       "last_termination": null,
-      "name": "api-7fdd787785-8g2ss",
+      "name": "api-7fdd787785-n4c9s",
       "node": "agent-lab",
       "owner": {
         "apiVersion": "apps/v1",
         "kind": "ReplicaSet",
         "name": "api-7fdd787785",
-        "uid": "7c7d6854-3cbe-48da-a66a-562aab73e4a4"
+        "uid": "0f7718f2-e3eb-4b29-af97-c8aa68cc805c"
       },
       "phase": "Pending",
       "ready": false,
       "reasons": ["ImagePullBackOff"],
       "restarts": 0,
-      "started": "2026-12-10T15:42:19Z",
-      "uid": "7ade00f9-e226-49a8-9084-a44ad2e4355e"
+      "started": "2026-12-10T16:25:15Z",
+      "uid": "cfcf0645-6f31-451c-8bb7-6bf232bb1d1e"
     }
   ],
   "pvcs": [],
@@ -137,11 +139,11 @@
         "apiVersion": "apps/v1",
         "kind": "Deployment",
         "name": "api",
-        "uid": "3380a0a7-62bd-4963-acc6-7a8c348cf80e"
+        "uid": "1bcb2f7e-7955-455a-96ba-146ba307fc0b"
       },
       "ready": 0,
       "replicas": 1,
-      "uid": "7c7d6854-3cbe-48da-a66a-562aab73e4a4",
+      "uid": "0f7718f2-e3eb-4b29-af97-c8aa68cc805c",
       "updated": 0
     }
   ],
