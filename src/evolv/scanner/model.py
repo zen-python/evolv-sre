@@ -39,7 +39,9 @@ CRIT = frozenset(
 INFO = frozenset({"autoscaling", "healthy"})
 
 
-def severity_for(issue: str, *, ready_replicas: int | None = None) -> Severity:
+def severity_for(
+    issue: str, *, ready_replicas: int | None = None, unverified: bool = False
+) -> Severity:
     """CRIT when no ready capacity or a data path is down, WARN when degraded.
 
     A workload that still has ready replicas is degraded, not down, whatever its class:
@@ -47,8 +49,15 @@ def severity_for(issue: str, *, ready_replicas: int | None = None) -> Severity:
     """
     if issue in INFO:
         return "INFO"
-    if ready_replicas is not None and ready_replicas > 0:
+    if unverified:
+        # A hint the cluster cannot prove is never ranked as a fault: the worst it can be
+        # is a warning that something is worth investigating.
         return "WARN"
+    if ready_replicas is not None:
+        # SPEC-v3.1 §2.1: CRIT when no ready capacity is left, WARN when degraded. The
+        # count decides, not the class: a crash loop with nothing ready is a fault
+        # whatever its class, and a crash loop beside two healthy replicas is not.
+        return "CRIT" if ready_replicas == 0 else "WARN"
     return "CRIT" if issue in CRIT else "WARN"
 
 
@@ -70,6 +79,9 @@ class Finding(BaseModel):
     signature: str = ""
     state: State = "new"
     last_diagnosis: datetime | None = None
+    unverified: bool = Field(
+        default=False, description="a hint the cluster cannot prove; never CRIT"
+    )
 
     @classmethod
     def build(
@@ -85,10 +97,11 @@ class Finding(BaseModel):
         ready_replicas: int | None = None,
         state: State = "new",
         last_diagnosis: datetime | None = None,
+        unverified: bool = False,
     ) -> Finding:
         return cls(
             id=finding_id(cluster_fp, workload, issue),
-            severity=severity_for(issue, ready_replicas=ready_replicas),
+            severity=severity_for(issue, ready_replicas=ready_replicas, unverified=unverified),
             issue=issue,
             workload=workload,
             namespace=workload.namespace,
@@ -98,4 +111,5 @@ class Finding(BaseModel):
             signature=signature,
             state=state,
             last_diagnosis=last_diagnosis,
+            unverified=unverified,
         )

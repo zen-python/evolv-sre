@@ -33,6 +33,11 @@ class ClusterPolicy:
     max_steps: int = 12
     max_tokens: int = 150_000
     wall_clock_s: int = 600
+    # How long a pod may be starting before an unmet readiness probe is a fault, and how
+    # long it may be Terminating before a stuck finalizer is. A slow cluster wants both
+    # longer; a tight one wants them shorter. Defaults live in the scanner.
+    startup_grace_s: int = 120
+    terminating_grace_s: int = 60
 
 
 @dataclass(frozen=True)

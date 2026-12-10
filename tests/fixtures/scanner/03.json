@@ -20,7 +20,7 @@
       "owner": null,
       "ready": 0,
       "replicas": 1,
-      "uid": "8622ccd6-c20c-4a5a-9a71-74135a78fb5c",
+      "uid": "0ad9689b-0eb6-483b-8983-105c1ce1b1a4",
       "updated": 1
     }
   ],
@@ -29,22 +29,22 @@
   "events": [
     {
       "count": 1,
-      "involved": "batch-86555d6cb5-9g8gd",
-      "last": "2026-12-07T21:57:14Z",
+      "involved": "batch-86555d6cb5-9c5kf",
+      "last": "2026-12-10T16:25:43Z",
       "message": "0/1 nodes are available: 1 node(s) didn't match Pod's node affinity/selector. preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling.",
       "reason": "FailedScheduling"
     },
     {
       "count": 1,
       "involved": "batch-86555d6cb5",
-      "last": "2026-12-07T21:57:14Z",
-      "message": "Created pod: batch-86555d6cb5-9g8gd",
+      "last": "2026-12-10T16:25:43Z",
+      "message": "Created pod: batch-86555d6cb5-9c5kf",
       "reason": "SuccessfulCreate"
     },
     {
       "count": 1,
       "involved": "batch",
-      "last": "2026-12-07T21:57:14Z",
+      "last": "2026-12-10T16:25:43Z",
       "message": "Scaled up replica set batch-86555d6cb5 from 0 to 1",
       "reason": "ScalingReplicaSet"
     }
@@ -66,32 +66,36 @@
       "name": "agent-lab"
     }
   ],
+  "now": "2026-12-10T16:25:43.361167+00:00",
   "pdbs": [],
   "pods": [
     {
+      "claims": [],
+      "deleting": null,
       "labels": {
         "app": "batch",
         "pod-template-hash": "86555d6cb5"
       },
       "last_termination": null,
-      "name": "batch-86555d6cb5-9g8gd",
+      "name": "batch-86555d6cb5-9c5kf",
       "node": null,
       "owner": {
         "apiVersion": "apps/v1",
         "kind": "ReplicaSet",
         "name": "batch-86555d6cb5",
-        "uid": "11cdb05b-a7dc-41a3-8a6b-0e68b3d20ba9"
+        "uid": "af7aafb6-6277-49b0-9d00-e8715c039476"
       },
       "phase": "Pending",
       "ready": false,
       "reasons": [],
       "restarts": 0,
       "started": null,
-      "uid": "bf28dcbf-d1b3-44a1-b446-407f9b4b326f"
+      "uid": "33eb3972-8ded-4598-ad30-0648eff34c59"
     }
   ],
   "pvcs": [],
   "quotas": [],
+  "recorder_version": 2,
   "replicasets": [
     {
       "available": 0,
@@ -101,14 +105,15 @@
         "apiVersion": "apps/v1",
         "kind": "Deployment",
         "name": "batch",
-        "uid": "8622ccd6-c20c-4a5a-9a71-74135a78fb5c"
+        "uid": "0ad9689b-0eb6-483b-8983-105c1ce1b1a4"
       },
       "ready": 0,
       "replicas": 1,
-      "uid": "11cdb05b-a7dc-41a3-8a6b-0e68b3d20ba9",
+      "uid": "af7aafb6-6277-49b0-9d00-e8715c039476",
       "updated": 0
     }
   ],
+  "server_version": "v1.37.0",
   "services": [],
   "statefulsets": []
 }

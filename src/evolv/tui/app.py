@@ -132,9 +132,22 @@ class AgentApp(App[None]):
         state = "connected" if self.cluster_fp else "offline"
         self.query_one("#cluster", Static).update(
             f"context {self.session.context if self.session else '-'}  [{state}]\n"
-            f"cluster {self.cluster_fp or '-'}  thread {self.current_thread or '-'}"
+            f"cluster {self.cluster_fp or '-'}  thread {self.current_thread or '-'}\n"
+            f"{self._windows().describe()}"
         )
         self.title = f"Evolv-SRE - {self.session.context if self.session else ''}"
+
+    def _windows(self):
+        """The age thresholds the board is judging by, so they are never a hidden setting."""
+        from evolv.config import settings
+        from evolv.policy import load_policy
+        from evolv.scanner.classify import Windows
+
+        context = self.session.context if self.session else ""
+        pol = load_policy(settings().policy_file).for_context(context)
+        return Windows(
+            startup_grace_s=pol.startup_grace_s, terminating_grace_s=pol.terminating_grace_s
+        )
 
     def _render_budget(self) -> None:
         b = (self.last_result or {}).get("budget") or {}

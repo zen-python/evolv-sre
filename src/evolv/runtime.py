@@ -21,6 +21,7 @@ from evolv.graph.prompts.system import SYSTEM_PROMPT
 from evolv.memory.runbooks import SqliteRunbookStore
 from evolv.policy import Policy, load_policy
 from evolv.sandbox.runner import SandboxSpec, run_script
+from evolv.scanner.classify import Windows
 from evolv.security.audit import AuditLog
 from evolv.tools.manifest import ToolRegistry
 from evolv.tools.mcp_client import BaselineTools, McpServerConfig, McpUnavailable
@@ -188,6 +189,14 @@ class Runtime:
 
     async def run_gates_runner(self, spec: SandboxSpec, workdir: Path) -> Any:
         return await run_script(spec, workdir)
+
+    def windows_for(self, context: str | None = None) -> Windows:
+        """The scanner's age thresholds for a context, from its policy."""
+        pol = self.policy.for_context(context or self.context)
+        return Windows(
+            startup_grace_s=pol.startup_grace_s,
+            terminating_grace_s=pol.terminating_grace_s,
+        )
 
     def script_paths(self) -> list[str]:
         """Broker paths this run fetched from inside the sandbox, for T2 subjects.

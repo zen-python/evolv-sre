@@ -73,10 +73,23 @@ def _pods(entry: dict, items: list[dict]) -> dict:
             )
             last = (status.get("lastState") or {}).get("terminated") or {}
             reason = reason or last.get("reason", "")
+    from datetime import UTC, datetime
+
+    first = items[0] if items else {}
+    status = first.get("status") or {}
+    started = status.get("startTime")
+    not_ready_for = None
+    if started and status.get("phase") == "Running":
+        try:
+            then = datetime.fromisoformat(str(started).replace("Z", "+00:00"))
+            not_ready_for = int((datetime.now(UTC) - then).total_seconds())
+        except ValueError:
+            not_ready_for = None
     return {
         "waiting_reason": waiting,
         "terminated_reason": reason,
-        "pod_phase": (items[0].get("status") or {}).get("phase", "") if items else "",
+        "pod_phase": status.get("phase", ""),
+        "not_ready_for_s": not_ready_for,
     }
 
 
@@ -127,9 +140,11 @@ def observe(context: str, ns: str, entry: dict) -> dict:
     Only the keys the precondition names are computed: a poll that asks about an
     ImagePullBackOff should not also read Ingresses and HorizontalPodAutoscalers.
     """
-    wanted = set(entry.get("precondition") or {})
+    # `x_at_least` asks for `x`: the comparison is the precondition's business, not the
+    # observation's.
+    wanted = {k.removesuffix("_at_least") for k in (entry.get("precondition") or {})}
     out: dict = {}
-    if wanted & {"waiting_reason", "terminated_reason", "pod_phase"}:
+    if wanted & {"waiting_reason", "terminated_reason", "pod_phase", "not_ready_for_s"}:
         out |= _pods(entry, _items(context, ns, "pods"))
     if "pvc_phase" in wanted:
         pvcs = _items(context, ns, "pvc")
@@ -154,6 +169,19 @@ def observe(context: str, ns: str, entry: dict) -> dict:
             _items(context, ns, "endpoints"),
         )
         out |= {"ingress_backend_missing": bool(problem), "ingress_detail": problem}
+    if "job_failed" in wanted:
+        out["job_failed"] = _job_failed(_items(context, ns, "jobs"))
+    if wanted & {"init_state", "pod_initialized"}:
+        pods = _items(context, ns, "pods")
+        first = pods[0] if pods else {}
+        status = first.get("status") or {}
+        if "init_state" in wanted:
+            out["init_state"] = _init_state(status)
+        if "pod_initialized" in wanted:
+            out["pod_initialized"] = any(
+                c.get("type") == "Initialized" and str(c.get("status")) == "True"
+                for c in status.get("conditions") or []
+            )
     if "hpa_condition" in wanted:
         out["hpa_condition"] = hpa_condition(_items(context, ns, "horizontalpodautoscalers"))
     if "policy_enforced" in wanted:
@@ -294,3 +322,36 @@ def dry_run_for(namespace: str, state: dict) -> dict:
     except Exception as exc:  # a refused or failed dry run is a plumbing answer
         return {"detail": f"refused: {exc}"}
     return {"detail": "accepted" if result.accepted else f"rejected: {result.message[:120]}"}
+
+
+def server_version(context: str) -> str:
+    """The API server's own version, recorded beside a fixture so a replay says what it saw."""
+    import json
+
+    proc = kubectl(context, "version", "-o", "json")
+    if proc.returncode != 0:
+        return "unknown"
+    try:
+        return str((json.loads(proc.stdout or "{}").get("serverVersion") or {}).get("gitVersion"))
+    except json.JSONDecodeError:
+        return "unknown"
+
+
+def _job_failed(jobs: list[dict]) -> bool:
+    """A Job that has given up: its own Failed condition, not a pod's state."""
+    for job in jobs:
+        for condition in (job.get("status") or {}).get("conditions") or []:
+            if condition.get("type") == "Failed" and str(condition.get("status")) == "True":
+                return True
+    return False
+
+
+def _init_state(status: dict) -> str:
+    """`running`, `waiting:<reason>` or `terminated:<reason>` for the first init container."""
+    for init in status.get("initContainerStatuses") or []:
+        state = init.get("state") or {}
+        for name in ("running", "waiting", "terminated"):
+            if state.get(name) is not None:
+                reason = (state.get(name) or {}).get("reason") or ""
+                return f"{name}:{reason}" if reason else name
+    return ""

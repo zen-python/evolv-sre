@@ -336,6 +336,11 @@ class FakeRuntime:
             ]
         }
 
+    def windows_for(self, context=None):
+        from evolv.scanner.classify import DEFAULT_WINDOWS
+
+        return DEFAULT_WINDOWS
+
     def script_paths(self):
         return ["/apis/networking.k8s.io/v1/namespaces/default/networkpolicies/default-deny"]
 

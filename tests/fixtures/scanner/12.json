@@ -20,7 +20,7 @@
       "owner": null,
       "ready": 1,
       "replicas": 1,
-      "uid": "754c36ee-29cf-407f-af4b-dcabc78954da",
+      "uid": "f8ee1e3c-3248-49f4-bdb9-266ed7395ca9",
       "updated": 1
     }
   ],
@@ -29,57 +29,36 @@
   "events": [
     {
       "count": 1,
-      "involved": "web-ccd9d897f-76kxt",
-      "last": "2026-12-07T21:59:06Z",
-      "message": "Successfully assigned agent-chaos-12-rec/web-ccd9d897f-76kxt to agent-lab",
+      "involved": "web-ccd9d897f-95gbl",
+      "last": "2026-12-10T16:29:17Z",
+      "message": "Successfully assigned agent-chaos-12-rec/web-ccd9d897f-95gbl to agent-lab",
       "reason": "Scheduled"
     },
     {
       "count": 1,
-      "involved": "web-ccd9d897f-76kxt",
-      "last": "2026-12-07T21:59:07Z",
-      "message": "Container image \"busybox:1.36.1\" already present on machine and can be accessed by the pod",
-      "reason": "Pulled"
-    },
-    {
-      "count": 1,
-      "involved": "web-ccd9d897f-76kxt",
-      "last": "2026-12-07T21:59:08Z",
-      "message": "Container created",
-      "reason": "Created"
-    },
-    {
-      "count": 1,
-      "involved": "web-ccd9d897f-76kxt",
-      "last": "2026-12-07T21:59:08Z",
-      "message": "Container started",
-      "reason": "Started"
-    },
-    {
-      "count": 1,
       "involved": "web-ccd9d897f",
-      "last": "2026-12-07T21:59:06Z",
-      "message": "Created pod: web-ccd9d897f-76kxt",
+      "last": "2026-12-10T16:29:17Z",
+      "message": "Created pod: web-ccd9d897f-95gbl",
       "reason": "SuccessfulCreate"
     },
     {
       "count": 1,
       "involved": "web",
-      "last": "2026-12-07T21:59:06Z",
+      "last": "2026-12-10T16:29:17Z",
       "message": "Scaled up replica set web-ccd9d897f from 0 to 1",
       "reason": "ScalingReplicaSet"
     },
     {
       "count": 1,
       "involved": "web",
-      "last": "2026-12-07T21:59:07Z",
+      "last": "2026-12-10T16:29:17Z",
       "message": "failed to get cpu utilization: unable to get metrics for resource cpu: no metrics returned from resource metrics API",
       "reason": "FailedGetResourceMetric"
     },
     {
       "count": 1,
       "involved": "web",
-      "last": "2026-12-07T21:59:07Z",
+      "last": "2026-12-10T16:29:17Z",
       "message": "invalid metrics (1 invalid out of 1), first error is: failed to get cpu resource metric value: failed to get cpu utilization: unable to get metrics for resource cpu: no metrics returned from resource metrics API",
       "reason": "FailedComputeMetricsReplicas"
     }
@@ -107,7 +86,7 @@
         "kind": "Deployment",
         "name": "web"
       },
-      "uid": "28bd2227-4a7b-469b-8ff4-5bc30ce5d2f4"
+      "uid": "bf2d641a-e447-4f2f-b9b0-1d272f4e0a26"
     }
   ],
   "ingresses": [],
@@ -126,32 +105,36 @@
       "name": "agent-lab"
     }
   ],
+  "now": "2026-12-10T16:29:17.995074+00:00",
   "pdbs": [],
   "pods": [
     {
+      "claims": [],
+      "deleting": null,
       "labels": {
         "app": "web",
         "pod-template-hash": "ccd9d897f"
       },
       "last_termination": null,
-      "name": "web-ccd9d897f-76kxt",
+      "name": "web-ccd9d897f-95gbl",
       "node": "agent-lab",
       "owner": {
         "apiVersion": "apps/v1",
         "kind": "ReplicaSet",
         "name": "web-ccd9d897f",
-        "uid": "da9a45ca-189f-4521-b7c0-54c693bccfad"
+        "uid": "758a111c-a1bd-470d-a3fb-e3684517cd0f"
       },
-      "phase": "Running",
-      "ready": true,
-      "reasons": [],
+      "phase": "Pending",
+      "ready": false,
+      "reasons": ["ContainerCreating"],
       "restarts": 0,
-      "started": "2026-12-07T21:59:06Z",
-      "uid": "a9319ceb-0bb0-4050-8ecb-8781be828663"
+      "started": "2026-12-10T16:29:17Z",
+      "uid": "6424783a-eb73-40a8-a350-308b82a6316f"
     }
   ],
   "pvcs": [],
   "quotas": [],
+  "recorder_version": 2,
   "replicasets": [
     {
       "available": 1,
@@ -161,14 +144,15 @@
         "apiVersion": "apps/v1",
         "kind": "Deployment",
         "name": "web",
-        "uid": "754c36ee-29cf-407f-af4b-dcabc78954da"
+        "uid": "f8ee1e3c-3248-49f4-bdb9-266ed7395ca9"
       },
       "ready": 1,
       "replicas": 1,
-      "uid": "da9a45ca-189f-4521-b7c0-54c693bccfad",
+      "uid": "758a111c-a1bd-470d-a3fb-e3684517cd0f",
       "updated": 0
     }
   ],
+  "server_version": "v1.37.0",
   "services": [],
   "statefulsets": []
 }

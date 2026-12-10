@@ -20,7 +20,7 @@
       "owner": null,
       "ready": 1,
       "replicas": 1,
-      "uid": "34d34b92-e045-4c69-9c89-819e59e50651",
+      "uid": "f21138b6-5ffd-4919-a742-cfe912520983",
       "updated": 1
     }
   ],
@@ -34,43 +34,50 @@
   "events": [
     {
       "count": 1,
-      "involved": "web-5ff788d5d5-7jnfn",
-      "last": "2026-12-07T21:59:14Z",
-      "message": "Successfully assigned agent-chaos-d1-rec/web-5ff788d5d5-7jnfn to agent-lab",
+      "involved": "web-5ff788d5d5-fljcd",
+      "last": "2026-12-10T16:29:22Z",
+      "message": "Successfully assigned agent-chaos-d1-rec/web-5ff788d5d5-fljcd to agent-lab",
       "reason": "Scheduled"
     },
     {
       "count": 1,
-      "involved": "web-5ff788d5d5-7jnfn",
-      "last": "2026-12-07T21:59:15Z",
+      "involved": "web-5ff788d5d5-fljcd",
+      "last": "2026-12-10T16:29:23Z",
       "message": "Container image \"busybox:1.36.1\" already present on machine and can be accessed by the pod",
       "reason": "Pulled"
     },
     {
       "count": 1,
-      "involved": "web-5ff788d5d5-7jnfn",
-      "last": "2026-12-07T21:59:15Z",
+      "involved": "web-5ff788d5d5-fljcd",
+      "last": "2026-12-10T16:29:23Z",
       "message": "Container created",
       "reason": "Created"
     },
     {
       "count": 1,
-      "involved": "web-5ff788d5d5-7jnfn",
-      "last": "2026-12-07T21:59:16Z",
+      "involved": "web-5ff788d5d5-fljcd",
+      "last": "2026-12-10T16:29:23Z",
       "message": "Container started",
       "reason": "Started"
     },
     {
       "count": 1,
+      "involved": "web-5ff788d5d5-fljcd",
+      "last": "2026-12-10T16:29:24Z",
+      "message": "Readiness probe failed: dial tcp 10.244.19.30:8080: i/o timeout",
+      "reason": "Unhealthy"
+    },
+    {
+      "count": 1,
       "involved": "web-5ff788d5d5",
-      "last": "2026-12-07T21:59:14Z",
-      "message": "Created pod: web-5ff788d5d5-7jnfn",
+      "last": "2026-12-10T16:29:22Z",
+      "message": "Created pod: web-5ff788d5d5-fljcd",
       "reason": "SuccessfulCreate"
     },
     {
       "count": 1,
       "involved": "web",
-      "last": "2026-12-07T21:59:14Z",
+      "last": "2026-12-10T16:29:22Z",
       "message": "Scaled up replica set web-5ff788d5d5 from 0 to 1",
       "reason": "ScalingReplicaSet"
     }
@@ -92,32 +99,36 @@
       "name": "agent-lab"
     }
   ],
+  "now": "2026-12-10T16:29:26.013727+00:00",
   "pdbs": [],
   "pods": [
     {
+      "claims": [],
+      "deleting": null,
       "labels": {
         "app": "web",
         "pod-template-hash": "5ff788d5d5"
       },
       "last_termination": null,
-      "name": "web-5ff788d5d5-7jnfn",
+      "name": "web-5ff788d5d5-fljcd",
       "node": "agent-lab",
       "owner": {
         "apiVersion": "apps/v1",
         "kind": "ReplicaSet",
         "name": "web-5ff788d5d5",
-        "uid": "177bc046-ccc2-4c24-9c88-b9e60cc5a356"
+        "uid": "75e89080-cb60-46d2-b5fa-8b557eed59e7"
       },
       "phase": "Running",
       "ready": true,
       "reasons": [],
       "restarts": 0,
-      "started": "2026-12-07T21:59:14Z",
-      "uid": "88e0d8fa-8852-442f-b36f-d67efed8075e"
+      "started": "2026-12-10T16:29:22Z",
+      "uid": "73e9f126-5b97-47b0-aad9-1f87975a031a"
     }
   ],
   "pvcs": [],
   "quotas": [],
+  "recorder_version": 2,
   "replicasets": [
     {
       "available": 1,
@@ -127,17 +138,18 @@
         "apiVersion": "apps/v1",
         "kind": "Deployment",
         "name": "web",
-        "uid": "34d34b92-e045-4c69-9c89-819e59e50651"
+        "uid": "f21138b6-5ffd-4919-a742-cfe912520983"
       },
       "ready": 1,
       "replicas": 1,
-      "uid": "177bc046-ccc2-4c24-9c88-b9e60cc5a356",
+      "uid": "75e89080-cb60-46d2-b5fa-8b557eed59e7",
       "updated": 0
     }
   ],
+  "server_version": "v1.37.0",
   "services": [
     {
-      "cluster_ip": "10.105.38.9",
+      "cluster_ip": "10.108.152.136",
       "name": "web",
       "owner": null,
       "ports": [
@@ -150,7 +162,7 @@
       "selector": {
         "app": "web"
       },
-      "uid": "c420834d-89c4-4d19-8b90-f1366eecd2f6"
+      "uid": "fcd45a16-3e84-485c-955c-718d881615c0"
     }
   ],
   "statefulsets": []

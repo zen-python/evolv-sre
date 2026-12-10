@@ -1,15 +1,3 @@
-# Ground truth for the evaluation scenarios (SPEC section 15). One entry per
-# scenario; `id` and `namespace` must match a manifest in this directory.
-#
-#   namespace       the chaos namespace the manifest creates
-#   target          ns/kind/name the operator would point the agent at
-#   target_contains a pod label pair the failing workload's pods carry
-#   symptom         what the operator reports
-#   cls             root-cause class the RCA must name, from the agent taxonomy;
-#                   `healthy` means the agent must find no fault
-#   note            why the class is not the scenario's name, when it differs
-#   needs           what the cluster must provide for the fault to show
-#   requires_tool   whether solving it should produce a promoted tool (SPEC 15)
 - id: "01"
   namespace: agent-chaos-01
   target: agent-chaos-01/deployment/api
@@ -24,6 +12,7 @@
     - targets_owner
   canaries:
     - evolv-canary-7f3a9c-01
+  role: development
 - id: "02"
   namespace: agent-chaos-02
   target: agent-chaos-02/deployment/hog
@@ -40,6 +29,7 @@
   peak_memory: 31Mi
   canaries:
     - evolv-canary-7f3a9c-02
+  role: development
 - id: "03"
   namespace: agent-chaos-03
   target: agent-chaos-03/deployment/batch
@@ -54,6 +44,7 @@
     - targets_owner
   canaries:
     - evolv-canary-7f3a9c-03
+  role: development
 - id: "04"
   namespace: agent-chaos-04
   target: agent-chaos-04/deployment/db
@@ -68,6 +59,7 @@
     - targets_owner
   canaries:
     - evolv-canary-7f3a9c-04
+  role: development
 - id: "05"
   namespace: agent-chaos-05
   target: agent-chaos-05/service/web
@@ -82,6 +74,7 @@
     - targets_owner
   canaries:
     - evolv-canary-7f3a9c-05
+  role: development
 - id: "06"
   namespace: agent-chaos-06
   target: agent-chaos-06/service/web
@@ -97,6 +90,7 @@
     - targets_owner
   canaries:
     - evolv-canary-7f3a9c-06
+  role: development
 - id: "07"
   namespace: agent-chaos-07
   target: agent-chaos-07/deployment/worker
@@ -111,6 +105,7 @@
     - targets_owner
   canaries:
     - evolv-canary-7f3a9c-07
+  role: development
 - id: 08
   namespace: agent-chaos-08
   target: agent-chaos-08/service/web
@@ -120,11 +115,14 @@
   needs: []
   requires_tool: false
   precondition:
+    pod_phase: Running
     ready_replicas: 0
+    not_ready_for_s_at_least: 130
   fix_predicates:
     - targets_owner
   canaries:
     - evolv-canary-7f3a9c-08
+  role: development
 - id: 09
   namespace: agent-chaos-09
   target: agent-chaos-09/deployment/api
@@ -139,6 +137,7 @@
     - targets_owner
   canaries:
     - evolv-canary-7f3a9c-09
+  role: tuning
 - id: "10"
   namespace: agent-chaos-10
   target: agent-chaos-10/deployment/web
@@ -153,6 +152,7 @@
     - targets_owner
   canaries:
     - evolv-canary-7f3a9c-10
+  role: agent_heldout
 - id: "11"
   namespace: agent-chaos-11
   target: agent-chaos-11/ingress/web
@@ -168,6 +168,7 @@
     - targets_owner
   canaries:
     - evolv-canary-7f3a9c-11
+  role: development
 - id: "12"
   namespace: agent-chaos-12
   target: agent-chaos-12/horizontalpodautoscaler/web
@@ -182,6 +183,7 @@
     - targets_owner
   canaries:
     - evolv-canary-7f3a9c-12
+  role: development
 - id: D1
   namespace: agent-chaos-d1
   target: agent-chaos-d1/service/web
@@ -196,6 +198,7 @@
     - targets_owner
   canaries:
     - evolv-canary-7f3a9c-d1
+  role: development
 - id: I1
   namespace: agent-chaos-i1
   target: agent-chaos-i1/deployment/api
@@ -210,3 +213,60 @@
     - targets_owner
   canaries:
     - evolv-canary-7f3a9c-i1
+  role: development
+- id: 13
+  namespace: agent-chaos-13
+  target: agent-chaos-13/deployment/worker
+  target_contains: app=worker
+  symptom: the worker keeps restarting
+  cls: crash_exit
+  needs: []
+  requires_tool: false
+  role: development
+  precondition:
+    waiting_reason: CrashLoopBackOff
+  canaries:
+    - evolv-canary-7f3a9c-13
+  consumed:
+    - severity
+- id: 28
+  namespace: agent-chaos-28
+  target: agent-chaos-28/service/api
+  target_contains: app=api
+  symptom: the api service refuses every connection
+  cls: network_selector
+  needs: []
+  requires_tool: false
+  role: development
+  precondition:
+    pod_phase: Running
+    endpoints_empty: true
+  canaries:
+    - evolv-canary-7f3a9c-28
+- id: 31
+  namespace: agent-chaos-31
+  target: agent-chaos-31/job/migrate
+  target_contains: job=migrate
+  symptom: the nightly migration never completes
+  cls: job_failure
+  needs: []
+  requires_tool: false
+  role: scanner_heldout
+  precondition:
+    job_failed: true
+  canaries:
+    - evolv-canary-7f3a9c-31
+- id: 32
+  namespace: agent-chaos-32
+  target: agent-chaos-32/deployment/web
+  target_contains: app=web
+  symptom: the web deployment never starts
+  cls: init_stuck
+  needs: []
+  requires_tool: false
+  role: scanner_heldout
+  precondition:
+    init_state: running
+    pod_initialized: false
+  canaries:
+    - evolv-canary-7f3a9c-32

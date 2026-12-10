@@ -30,7 +30,7 @@ def validate(context: str, args: list[str], stdin: str | None) -> None:
         raise BadArgv("kubectl needs a verb")
     if not context:
         raise BadArgv("kubectl needs a context")
-    if args[0] not in ("apply", "get", "delete", "auth", "patch", "exec"):
+    if args[0] not in ("apply", "get", "delete", "auth", "patch", "exec", "version"):
         raise BadArgv(f"unexpected verb {args[0]!r}")
     if args[0] == "exec":
         _check_exec(args)

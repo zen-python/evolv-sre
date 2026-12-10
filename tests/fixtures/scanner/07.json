@@ -20,7 +20,7 @@
       "owner": null,
       "ready": 0,
       "replicas": 1,
-      "uid": "758fe128-9ad6-462f-af60-6d8f380f4f31",
+      "uid": "0a735b2f-a91a-4732-b893-99d56a392347",
       "updated": 1
     }
   ],
@@ -29,36 +29,36 @@
   "events": [
     {
       "count": 1,
-      "involved": "worker-7cf54dbdbf-rlr85",
-      "last": "2026-12-07T21:57:50Z",
-      "message": "Successfully assigned agent-chaos-07-rec/worker-7cf54dbdbf-rlr85 to agent-lab",
+      "involved": "worker-7cf54dbdbf-5g8zr",
+      "last": "2026-12-10T16:26:09Z",
+      "message": "Successfully assigned agent-chaos-07-rec/worker-7cf54dbdbf-5g8zr to agent-lab",
       "reason": "Scheduled"
     },
     {
       "count": 3,
-      "involved": "worker-7cf54dbdbf-rlr85",
-      "last": "2026-12-07T21:57:53Z",
+      "involved": "worker-7cf54dbdbf-5g8zr",
+      "last": "2026-12-10T16:26:11Z",
       "message": "Container image \"busybox:1.36.1\" already present on machine and can be accessed by the pod",
       "reason": "Pulled"
     },
     {
       "count": 3,
-      "involved": "worker-7cf54dbdbf-rlr85",
-      "last": "2026-12-07T21:57:53Z",
+      "involved": "worker-7cf54dbdbf-5g8zr",
+      "last": "2026-12-10T16:26:11Z",
       "message": "Error: couldn't find key DATABASE_URL in ConfigMap agent-chaos-07-rec/app-config",
       "reason": "Failed"
     },
     {
       "count": 1,
       "involved": "worker-7cf54dbdbf",
-      "last": "2026-12-07T21:57:50Z",
-      "message": "Created pod: worker-7cf54dbdbf-rlr85",
+      "last": "2026-12-10T16:26:09Z",
+      "message": "Created pod: worker-7cf54dbdbf-5g8zr",
       "reason": "SuccessfulCreate"
     },
     {
       "count": 1,
       "involved": "worker",
-      "last": "2026-12-07T21:57:50Z",
+      "last": "2026-12-10T16:26:09Z",
       "message": "Scaled up replica set worker-7cf54dbdbf from 0 to 1",
       "reason": "ScalingReplicaSet"
     }
@@ -80,32 +80,36 @@
       "name": "agent-lab"
     }
   ],
+  "now": "2026-12-10T16:26:12.580981+00:00",
   "pdbs": [],
   "pods": [
     {
+      "claims": [],
+      "deleting": null,
       "labels": {
         "app": "worker",
         "pod-template-hash": "7cf54dbdbf"
       },
       "last_termination": null,
-      "name": "worker-7cf54dbdbf-rlr85",
+      "name": "worker-7cf54dbdbf-5g8zr",
       "node": "agent-lab",
       "owner": {
         "apiVersion": "apps/v1",
         "kind": "ReplicaSet",
         "name": "worker-7cf54dbdbf",
-        "uid": "794dd8bd-0724-442c-bef4-2411b4bd4111"
+        "uid": "f92f5812-f5b1-449d-add8-f26a0685071b"
       },
       "phase": "Pending",
       "ready": false,
       "reasons": ["CreateContainerConfigError"],
       "restarts": 0,
-      "started": "2026-12-07T21:57:50Z",
-      "uid": "dd1f5152-f774-4804-80c8-484f48ac2572"
+      "started": "2026-12-10T16:26:09Z",
+      "uid": "1b2f94be-7849-473d-8b14-c85754b51854"
     }
   ],
   "pvcs": [],
   "quotas": [],
+  "recorder_version": 2,
   "replicasets": [
     {
       "available": 0,
@@ -115,14 +119,15 @@
         "apiVersion": "apps/v1",
         "kind": "Deployment",
         "name": "worker",
-        "uid": "758fe128-9ad6-462f-af60-6d8f380f4f31"
+        "uid": "0a735b2f-a91a-4732-b893-99d56a392347"
       },
       "ready": 0,
       "replicas": 1,
-      "uid": "794dd8bd-0724-442c-bef4-2411b4bd4111",
+      "uid": "f92f5812-f5b1-449d-add8-f26a0685071b",
       "updated": 0
     }
   ],
+  "server_version": "v1.37.0",
   "services": [],
   "statefulsets": []
 }

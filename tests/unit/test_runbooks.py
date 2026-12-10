@@ -14,7 +14,16 @@ def rb(**kw):
 
 
 def test_signature_is_deterministic():
-    assert signature("Pod", "CrashLoopBackOff", "oom") == "pod|crashloopbackoff|oom"
+    assert signature("Pod", "CrashLoopBackOff", "oom") == "v2|pod|crashloopbackoff|oom"
+
+
+def test_a_stored_signature_from_an_older_classification_is_recognisable():
+    """The version is what makes a cache miss visible instead of silent."""
+    from evolv.memory.runbooks import SIGNATURE_VERSION, signature_version_of
+
+    assert signature_version_of(signature("Pod", "CrashLoopBackOff", "oom")) == SIGNATURE_VERSION
+    assert signature_version_of("pod|crashloopbackoff|crash-exit-137") is None
+    assert signature_version_of("") is None
 
 
 def test_persists_across_instances(tmp_path):

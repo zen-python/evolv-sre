@@ -141,10 +141,15 @@ FIXTURE = {
 }
 
 
+def _bare(path: str) -> str:
+    """The path without its page query: the fake serves one page of everything."""
+    return path.split("?")[0]
+
+
 async def _fetch(path):
-    if path not in FIXTURE:
+    if _bare(path) not in FIXTURE:
         raise RuntimeError("403 forbidden")
-    return FIXTURE[path]
+    return FIXTURE[_bare(path)]
 
 
 async def test_every_source_the_scanner_needs_is_fetched():
@@ -185,9 +190,9 @@ def test_an_unresolvable_replicaset_falls_back_to_it():
 
 async def test_a_forbidden_kind_is_recorded_and_the_rest_of_the_snapshot_stands():
     async def fetch(path):
-        if path.endswith("/poddisruptionbudgets"):
+        if _bare(path).endswith("/poddisruptionbudgets"):
             raise RuntimeError("403 forbidden")
-        return FIXTURE.get(path, {"items": []})
+        return FIXTURE.get(_bare(path), {"items": []})
 
     snap = await triage_snapshot(fetch, "ns")
     assert any("pdbs" in e for e in snap.errors)

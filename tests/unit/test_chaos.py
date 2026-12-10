@@ -19,7 +19,7 @@ def _pods(ns: str) -> list[dict]:
         for d in _docs()
         if d.get("kind") == "Pod"
         or (
-            d.get("kind") in ("Deployment", "StatefulSet", "DaemonSet")
+            d.get("kind") in ("Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob")
             and d["metadata"].get("namespace") == ns
         )
     ]
@@ -27,14 +27,26 @@ def _pods(ns: str) -> list[dict]:
 
 def test_every_scenario_has_ground_truth_and_a_manifest():
     ids = [e["id"] for e in expected()]
-    assert len(ids) == 14 and len(set(ids)) == len(ids), ids
+    assert len(ids) == len(set(ids)), ids
+    assert len(ids) >= 14, "the standard set has not shrunk"
     created = {d["metadata"]["name"] for d in _docs() if d.get("kind") == "Namespace"}
     assert {e["namespace"] for e in expected()} == created
 
 
 def test_ground_truth_classes_come_from_the_taxonomy():
+    """A development scenario may only expect a class the agent could actually name.
+
+    A held-out scenario may expect one of the spec's pending additions: that is how the
+    gap between SPEC-v3.1.1 §5 and the closed vocabulary stays visible, instead of being
+    papered over by renaming the expectation to whatever the code happens to emit.
+    """
+    from evolv.graph.triage import PENDING_TAXONOMY
+
     for entry in expected():
-        assert entry["cls"] in TAXONOMY, entry
+        if entry.get("role") == "scanner_heldout":
+            assert entry["cls"] in TAXONOMY or entry["cls"] in PENDING_TAXONOMY, entry
+        else:
+            assert entry["cls"] in TAXONOMY, entry
     assert sum(e["requires_tool"] for e in expected()) == 1, "only scenario 06 evolves a tool"
 
 

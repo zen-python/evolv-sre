@@ -1,0 +1,127 @@
+{
+  "cronjobs": [],
+  "daemonsets": [],
+  "deployments": [],
+  "endpoints": [],
+  "errors": [],
+  "events": [
+    {
+      "count": 1,
+      "involved": "migrate-p8jxv",
+      "last": "2026-12-10T21:00:25Z",
+      "message": "Successfully assigned agent-chaos-31-rec36424/migrate-p8jxv to agent-lab",
+      "reason": "Scheduled"
+    },
+    {
+      "count": 1,
+      "involved": "migrate-p8jxv",
+      "last": "2026-12-10T21:00:27Z",
+      "message": "Container image \"busybox:1.36.1\" already present on machine and can be accessed by the pod",
+      "reason": "Pulled"
+    },
+    {
+      "count": 1,
+      "involved": "migrate-p8jxv",
+      "last": "2026-12-10T21:00:27Z",
+      "message": "Container created",
+      "reason": "Created"
+    },
+    {
+      "count": 1,
+      "involved": "migrate-p8jxv",
+      "last": "2026-12-10T21:00:27Z",
+      "message": "Container started",
+      "reason": "Started"
+    },
+    {
+      "count": 1,
+      "involved": "migrate",
+      "last": "2026-12-10T21:00:25Z",
+      "message": "Created pod: migrate-p8jxv",
+      "reason": "SuccessfulCreate"
+    },
+    {
+      "count": 1,
+      "involved": "migrate",
+      "last": "2026-12-10T21:00:29Z",
+      "message": "Job has reached the specified backoff limit",
+      "reason": "BackoffLimitExceeded"
+    }
+  ],
+  "hpas": [],
+  "ingresses": [],
+  "jobs": [
+    {
+      "active": null,
+      "conditions": [
+        {
+          "reason": "BackoffLimitExceeded",
+          "type": "FailureTarget"
+        },
+        {
+          "reason": "BackoffLimitExceeded",
+          "type": "Failed"
+        }
+      ],
+      "failed": 1,
+      "name": "migrate",
+      "owner": null,
+      "succeeded": null,
+      "uid": "b5168d82-fabf-42ff-9d68-24d397719e72"
+    }
+  ],
+  "namespace": "agent-chaos-31-rec36424",
+  "networkpolicies": [],
+  "nodes": [
+    {
+      "conditions": {
+        "DiskPressure": "False",
+        "MemoryPressure": "False",
+        "NetworkUnavailable": "False",
+        "PIDPressure": "False",
+        "Ready": "True"
+      },
+      "name": "agent-lab"
+    }
+  ],
+  "now": "2026-12-10T21:00:32.007347+00:00",
+  "pdbs": [],
+  "pods": [
+    {
+      "claims": [],
+      "deleting": null,
+      "init_state": "",
+      "initialized": true,
+      "labels": {
+        "batch.kubernetes.io/controller-uid": "b5168d82-fabf-42ff-9d68-24d397719e72",
+        "batch.kubernetes.io/job-name": "migrate",
+        "controller-uid": "b5168d82-fabf-42ff-9d68-24d397719e72",
+        "job": "migrate",
+        "job-name": "migrate"
+      },
+      "last_termination": null,
+      "name": "migrate-p8jxv",
+      "node": "agent-lab",
+      "owner": {
+        "apiVersion": "batch/v1",
+        "kind": "Job",
+        "name": "migrate",
+        "uid": "b5168d82-fabf-42ff-9d68-24d397719e72"
+      },
+      "phase": "Failed",
+      "ready": false,
+      "reasons": [],
+      "restarts": 0,
+      "scheduled": true,
+      "started": "2026-12-10T21:00:25Z",
+      "uid": "6444f586-583d-4ec0-af75-a9de6631c48f"
+    }
+  ],
+  "pvcs": [],
+  "quotas": [],
+  "recorder_version": 2,
+  "replicasets": [],
+  "server_version": "v1.37.0",
+  "services": [],
+  "statefulsets": []
+}

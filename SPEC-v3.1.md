@@ -23,20 +23,21 @@ A deterministic, no-LLM scan of the cluster. It spends no tokens and runs throug
 
 ### 2.1 Sources and findings
 
-| Source                                             | Findings detected                                                                                                                                                                 |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pods                                               | Not Ready, waiting reasons (ImagePullBackOff, CrashLoopBackOff, CreateContainerConfigError, Init stuck), OOMKilled, high restarts, Pending, Evicted, Terminating beyond threshold |
-| Deployments, ReplicaSets, StatefulSets, DaemonSets | Available or ready below desired, `ProgressDeadlineExceeded`, replica creation errors (quota, LimitRange, admission)                                                              |
-| Jobs and CronJobs                                  | `BackoffLimitExceeded`, suspended or stale CronJob (no recent success)                                                                                                            |
-| Services and EndpointSlices                        | Selector matches pods but zero ready endpoints; selector matches nothing                                                                                                          |
-| Ingresses                                          | No backend, missing service or port, no address                                                                                                                                   |
-| HPAs                                               | Conditions false (metrics unavailable, at max)                                                                                                                                    |
-| PVCs                                               | Pending or unbound                                                                                                                                                                |
-| Nodes                                              | NotReady, memory, disk or PID pressure, unexpected taints                                                                                                                         |
-| PDBs                                               | `disruptionsAllowed` equal to 0 with unhealthy pods                                                                                                                               |
-| Namespaces and objects                             | Terminating with finalizers beyond threshold                                                                                                                                      |
-| Warning events                                     | Last 30 minutes, deduplicated                                                                                                                                                     |
-| Custom resources (opt-in via `extra_api_groups`)   | Conditions Ready=false                                                                                                                                                            |
+| Source                                             | Findings detected                                                                                                                                                                                                           |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pods                                               | Not Ready, waiting reasons (ImagePullBackOff, CrashLoopBackOff, CreateContainerConfigError, Init stuck), OOMKilled, high restarts, Pending, Evicted, Terminating beyond threshold                                           |
+| Deployments, ReplicaSets, StatefulSets, DaemonSets | Available or ready below desired, `ProgressDeadlineExceeded`, replica creation errors (quota, LimitRange, admission)                                                                                                        |
+| Jobs and CronJobs                                  | `BackoffLimitExceeded`, suspended or stale CronJob (no recent success)                                                                                                                                                      |
+| Services and EndpointSlices                        | Selector matches pods but zero ready endpoints; selector matches nothing                                                                                                                                                    |
+| Ingresses                                          | No backend, missing service or port, no address                                                                                                                                                                             |
+| HPAs                                               | Conditions false (metrics unavailable, at max)                                                                                                                                                                              |
+| PVCs                                               | Pending or unbound                                                                                                                                                                                                          |
+| Nodes                                              | NotReady, memory, disk or PID pressure, unexpected taints                                                                                                                                                                   |
+| PDBs                                               | `disruptionsAllowed` equal to 0 with unhealthy pods                                                                                                                                                                         |
+| Namespaces and objects                             | Terminating with finalizers beyond threshold                                                                                                                                                                                |
+| Warning events                                     | Last 30 minutes, deduplicated                                                                                                                                                                                               |
+| Custom resources (opt-in via `extra_api_groups`)   | Conditions Ready=false                                                                                                                                                                                                      |
+| NetworkPolicies (**hint only**)                    | A deny-all Ingress policy in a namespace where nothing reports an error. No pod, event or endpoint proves a policy is dropping traffic, so this is an `unverified` hint at WARN, never CRIT, and the agent investigates it. |
 
 ### 2.2 Finding model
 
@@ -62,6 +63,9 @@ Rules:
 - `state` is `known` when a verified runbook exists for the signature, `diagnosed` when a report exists for the finding ID.
 - Event messages and any cluster text are untrusted: truncate, strip control characters, never interpret as markup.
 - The scanner and `triage_snapshot` share one classifier module so detection and diagnosis agree.
+- A hint is never a finding: it carries `unverified`, ranks WARN at most, sorts after
+  every proven finding, and is offered only when nothing else was found. Hints never
+  reach the diagnosis, so a hint cannot change a signature.
 
 ### 2.3 Screen
 
@@ -255,7 +259,7 @@ Scenarios marked **Yes** are the best self-evolution tests because baseline tool
 ## 10. Test strategy for the new work
 
 - **Scanner unit tests:** recorded API fixtures per scenario; expected findings, severity and grouping; zero findings on the decoy; stable IDs across refreshes.
-- **Scanner scale test:** 2,000 pods in a fixture; scan time, memory and UI responsiveness within targets.
+- **Scanner scale test:** 2,000 pods in a fixture, measured around the whole refresh — paged broker reads (500 per page), redaction and scan — with `tracemalloc` peak and wall clock. Budget: under 1 s and under 64 MB, ten times the 10 s poll. Measured on the reference machine: 377 ms and 7.4 MB over 20 reads; in-memory classification alone is 1.5 ms healthy and 22 ms with every pod crashing. Findings group per controller, and a controller can carry more than one (a crash and a rollout that cannot fill).
 - **Fix pipeline tests:** patch applies to the live fixture; invalid patches are rejected; quota or LimitRange violations are caught; GitOps detection for Helm, Argo CD and Flux fixtures.
 - **Gate tests:** unknown evidence ID rejected; non-actionable conclusion rejected; `tools_used` matches the audit log; counters match metering.
 - **UI tests:** Textual pilot tests for keymap, tab switching, auto-switch to Report, expand and collapse, and copy and save. Snapshot tests for each screen (evaluate pytest-textual-snapshot). Terminal size matrix: 80x24, 120x40, 200x60 with no clipped cards.

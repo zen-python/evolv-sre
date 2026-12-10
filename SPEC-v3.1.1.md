@@ -168,3 +168,52 @@ so the operator is never left with nothing.
 counter (`state["steps"]`); the budget keeps no copy, because a copy written into an adding reducer
 doubled the count. Evidence ids are sequential per run (`E1`, `E2`, ...) and a citation whose
 evidence carries no `subject_refs` is rejected, not capped.
+
+## 8. Delta for UX-3 (scanner)
+
+### 8.1 Four classes the classifier emitted were outside the taxonomy
+
+`TAXONOMY` is a closed vocabulary: `validate_rca` rejects a class it does not contain, and a
+runbook is keyed on it. The classifier emitted three names that were not in it, so the diagnosis
+suggested a class the gate would refuse.
+
+| Emitted                                          | Now                              | Why it was wrong                                                          |
+| ------------------------------------------------ | -------------------------------- | ------------------------------------------------------------------------- |
+| `scheduling` (Pending pod)                       | `scheduling_resources`           | not in the taxonomy; nothing could cite it                                |
+| `scheduling` (Pending pod with an unbound claim) | `scheduling_pvc`                 | the generic answer sends the reader to the scheduler for a missing volume |
+| `crash_exit_<code>`                              | `crash_exit`, code in the reason | `<code>` invented a class per exit status                                 |
+| `scheduling` (`FailedScheduling` event)          | `scheduling_resources`           | the same missing class, from the event path                               |
+
+A pod that was OOM-killed is also read from `lastState`, not only from the waiting reason: for a
+few seconds after a restart the pod is `Running` with no waiting reason at all, and a classifier
+that reads only the waiting reason is blind in exactly that window.
+
+### 8.2 `signature_version`
+
+Runbook keys now carry a version: `v2|kind|reason|class`. Changing the classification changes the
+key, so a stored runbook is **detected** as stale rather than silently missed — `signature_version_of`
+reads the version back, and a key with none predates v2. Bump `SIGNATURE_VERSION` whenever a rule
+changes a class, a reason or the shape of either.
+
+### 8.3 Windows are policy
+
+The startup grace (120 s) and terminating grace (60 s) are the two age thresholds that decide
+whether an unmet readiness probe or a pod being deleted is a fault. Both are `ClusterPolicy`
+fields (`startup_grace_s`, `terminating_grace_s`), overridable per context, shown in the Triage
+footer, and threaded through the same classifier the diagnosis uses. The window is half-open,
+`[0, grace)`: at exactly the threshold the fault applies.
+
+### 8.4 A hint is not a finding
+
+A deny-all NetworkPolicy cannot be proven from pods, events or endpoints: the pods are Ready, the
+endpoints are populated, and the packets do not arrive. It is reported as an `unverified` hint at
+WARN, sorted after every proven finding, offered only when nothing else was found, and kept out of
+`matches()` so it can never change a signature. §2.1 no longer promises detection for it.
+
+### 8.5 Single cluster, single version
+
+Every threshold, scenario and fixture in this release was tuned against one cluster and one
+API server: `agent-lab` — minikube, **Kubernetes v1.37.0** (the version every fixture records as
+`server_version`), Calico as the CNI, one node — and one provider model. Nothing here establishes
+behaviour across CNIs, managed control planes, multi-node scheduling or other Kubernetes minors. A fixture records the server version and recorder version it was taken with,
+and the held-out scenarios exist to measure drift rather than to certify portability.
