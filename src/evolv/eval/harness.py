@@ -34,10 +34,17 @@ DEFAULT_PRICE = (5.0, 15.0)
 
 # Which scenarios may be tuned on comes from the ground truth, not from a second list
 # that can drift from it: `role` is `development`, `tuning` or `held_out`.
-def held_out() -> tuple[str, ...]:
+def held_out(role: str = "scanner_heldout") -> tuple[str, ...]:
+    """Scenarios held out from something, by role.
+
+    Two kinds, because they hold out different things: `scanner_heldout` is kept from the
+    scanner's rules so a detection result means something, and `agent_heldout` is kept
+    from the agent's diagnosis so a live pass means something. `tuning` is what may be
+    adjusted in response to a result.
+    """
     from evolv.chaos import expected
 
-    return tuple(str(e["id"]) for e in expected() if e.get("role") == "held_out")
+    return tuple(str(e["id"]) for e in expected() if e.get("role") == role)
 
 
 MIN_RUNS = 5

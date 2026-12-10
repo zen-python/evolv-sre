@@ -19,7 +19,7 @@ def _pods(ns: str) -> list[dict]:
         for d in _docs()
         if d.get("kind") == "Pod"
         or (
-            d.get("kind") in ("Deployment", "StatefulSet", "DaemonSet")
+            d.get("kind") in ("Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob")
             and d["metadata"].get("namespace") == ns
         )
     ]

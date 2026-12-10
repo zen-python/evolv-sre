@@ -169,6 +169,19 @@ def observe(context: str, ns: str, entry: dict) -> dict:
             _items(context, ns, "endpoints"),
         )
         out |= {"ingress_backend_missing": bool(problem), "ingress_detail": problem}
+    if "job_failed" in wanted:
+        out["job_failed"] = _job_failed(_items(context, ns, "jobs"))
+    if wanted & {"init_state", "pod_initialized"}:
+        pods = _items(context, ns, "pods")
+        first = pods[0] if pods else {}
+        status = first.get("status") or {}
+        if "init_state" in wanted:
+            out["init_state"] = _init_state(status)
+        if "pod_initialized" in wanted:
+            out["pod_initialized"] = any(
+                c.get("type") == "Initialized" and str(c.get("status")) == "True"
+                for c in status.get("conditions") or []
+            )
     if "hpa_condition" in wanted:
         out["hpa_condition"] = hpa_condition(_items(context, ns, "horizontalpodautoscalers"))
     if "policy_enforced" in wanted:
@@ -322,3 +335,23 @@ def server_version(context: str) -> str:
         return str((json.loads(proc.stdout or "{}").get("serverVersion") or {}).get("gitVersion"))
     except json.JSONDecodeError:
         return "unknown"
+
+
+def _job_failed(jobs: list[dict]) -> bool:
+    """A Job that has given up: its own Failed condition, not a pod's state."""
+    for job in jobs:
+        for condition in (job.get("status") or {}).get("conditions") or []:
+            if condition.get("type") == "Failed" and str(condition.get("status")) == "True":
+                return True
+    return False
+
+
+def _init_state(status: dict) -> str:
+    """`running`, `waiting:<reason>` or `terminated:<reason>` for the first init container."""
+    for init in status.get("initContainerStatuses") or []:
+        state = init.get("state") or {}
+        for name in ("running", "waiting", "terminated"):
+            if state.get(name) is not None:
+                reason = (state.get(name) or {}).get("reason") or ""
+                return f"{name}:{reason}" if reason else name
+    return ""

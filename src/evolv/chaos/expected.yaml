@@ -227,6 +227,8 @@
     waiting_reason: CrashLoopBackOff
   canaries:
     - evolv-canary-7f3a9c-13
+  consumed:
+    - severity
 - id: 28
   namespace: agent-chaos-28
   target: agent-chaos-28/service/api

@@ -53,8 +53,11 @@ def severity_for(
         # A hint the cluster cannot prove is never ranked as a fault: the worst it can be
         # is a warning that something is worth investigating.
         return "WARN"
-    if ready_replicas is not None and ready_replicas > 0:
-        return "WARN"
+    if ready_replicas is not None:
+        # SPEC-v3.1 §2.1: CRIT when no ready capacity is left, WARN when degraded. The
+        # count decides, not the class: a crash loop with nothing ready is a fault
+        # whatever its class, and a crash loop beside two healthy replicas is not.
+        return "CRIT" if ready_replicas == 0 else "WARN"
     return "CRIT" if issue in CRIT else "WARN"
 
 

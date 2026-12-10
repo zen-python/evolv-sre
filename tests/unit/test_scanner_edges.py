@@ -35,6 +35,9 @@ def pod(
     reasons=None,
     claims=None,
     uid=None,
+    scheduled=True,
+    initialized=True,
+    init_state="",
 ):
     return {
         "name": name,
@@ -46,6 +49,9 @@ def pod(
         "owner": owner,
         "reasons": reasons or [],
         "claims": claims or [],
+        "scheduled": scheduled,
+        "initialized": initialized,
+        "init_state": init_state,
         "last_termination": None,
     }
 
@@ -388,9 +394,9 @@ INTENDED = {
                 )
             ]
         ),
-        snapshot(pods=[pod("a", phase="Pending")]),
+        snapshot(pods=[pod("a", phase="Pending", scheduled=False)]),
         snapshot(
-            pods=[pod("a", phase="Pending", claims=["data"])],
+            pods=[pod("a", phase="Pending", scheduled=False, claims=["data"])],
             pvcs=[{"name": "data", "phase": "Pending"}],
         ),
         snapshot(pods=[pod("a", ready=False, started="2026-03-01T10:00:00Z")]),
@@ -412,11 +418,11 @@ def test_first_matches_the_previous_classifier_except_where_intended(snap):
 
 def test_the_intended_differences_are_the_documented_ones():
     """A difference nobody wrote down is a difference nobody reviewed."""
-    pending = snapshot(pods=[pod("a", phase="Pending")])
+    pending = snapshot(pods=[pod("a", phase="Pending", scheduled=False)])
     assert _legacy_classify(pending) == ("Pod", "Pending", "scheduling")
     assert first(pending) == ("Pod", "Pending", "scheduling_resources")
     pvc = snapshot(
-        pods=[pod("a", phase="Pending", claims=["data"])],
+        pods=[pod("a", phase="Pending", scheduled=False, claims=["data"])],
         pvcs=[{"name": "data", "phase": "Pending"}],
     )
     assert _legacy_classify(pvc) == ("Pod", "Pending", "scheduling")
@@ -517,3 +523,41 @@ def test_the_triage_footer_shows_the_windows_it_judges_by(agent_home):
             return str(app.query_one("#cluster", Static).content)
 
     assert "grace 600s · terminating 90s" in asyncio.run(render())
+
+
+# ---- scheduling needs an unscheduled pod --------------------------------
+
+
+def test_a_scheduled_pod_past_grace_in_container_creating_is_not_a_scheduling_fault():
+    """PodScheduled is the line: placed on a node means the scheduler did its job.
+
+    28's first recording produced `scheduling_resources` for exactly this: a pod that had
+    been placed and was still creating. The scheduler was never the fault.
+    """
+    stuck = _at(600, phase="Pending", scheduled=True)
+    issues = {f.issue for f in scan(snapshot(pods=[stuck]), CLUSTER)}
+    assert "scheduling_resources" not in issues, issues
+    assert "scheduling_pvc" not in issues, issues
+
+
+def test_an_unscheduled_pod_is_a_scheduling_fault():
+    pending = _at(60, phase="Pending", scheduled=False)
+    assert [f.issue for f in scan(snapshot(pods=[pending]), CLUSTER)] == ["scheduling_resources"]
+
+
+def test_an_unscheduled_pod_with_an_unbound_claim_is_a_storage_fault():
+    pending = _at(60, phase="Pending", scheduled=False, claims=["data"])
+    snap = snapshot(pods=[pending], pvcs=[{"name": "data", "phase": "Pending"}])
+    assert [f.issue for f in scan(snap, CLUSTER)] == ["scheduling_pvc"]
+
+
+def test_a_stuck_init_container_is_its_own_fault():
+    """Init containers have their own status list, so a scanner reading only
+    containerStatuses cannot see a pod that never became Initialized."""
+    pod_ = _at(600, phase="Pending", scheduled=True, initialized=False, init_state="running")
+    assert [f.issue for f in scan(snapshot(pods=[pod_]), CLUSTER)] == ["init_stuck"]
+
+
+def test_an_initialized_pod_is_not_an_init_fault():
+    pod_ = pod("web", initialized=True, init_state="terminated")
+    assert scan(snapshot(pods=[pod_]), CLUSTER) == []

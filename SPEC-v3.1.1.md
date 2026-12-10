@@ -212,8 +212,8 @@ WARN, sorted after every proven finding, offered only when nothing else was foun
 
 ### 8.5 Single cluster, single version
 
-Every threshold, scenario and fixture in this release was tuned against one cluster
-(`agent-lab`, minikube, Kubernetes 1.34–1.37, Calico, one node) and one provider model. Nothing
-here establishes behaviour across CNIs, managed control planes, multi-node scheduling or other
-Kubernetes minors. A fixture records the server version and recorder version it was taken with,
+Every threshold, scenario and fixture in this release was tuned against one cluster and one
+API server: `agent-lab` — minikube, **Kubernetes v1.37.0** (the version every fixture records as
+`server_version`), Calico as the CNI, one node — and one provider model. Nothing here establishes
+behaviour across CNIs, managed control planes, multi-node scheduling or other Kubernetes minors. A fixture records the server version and recorder version it was taken with,
 and the held-out scenarios exist to measure drift rather than to certify portability.

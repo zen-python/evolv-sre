@@ -126,9 +126,11 @@ def test_the_summary_reports_pass_rate_steps_and_cost_and_labels_held_out():
 
 
 def test_held_out_scenarios_are_named():
-    # 09 was tuned on and is now a tuning scenario; 10 has never been read. The two
-    # unseen ones were written after the classifier and have not been run.
-    assert set(held_out()) == {"10", "13", "28"}
+    # Two roles, because they hold out different things. 09 was tuned on; 10 has never
+    # been read by the agent; 31 and 32 were written after the classifier.
+    assert set(held_out("scanner_heldout")) == {"31", "32"}
+    assert set(held_out("agent_heldout")) == {"10"}
+    assert set(held_out("tuning")) == {"09"}
 
 
 def test_records_are_saved_as_json(tmp_path):

@@ -149,6 +149,17 @@ def _name_uid_owner(obj: dict) -> dict:
     return {"name": meta.get("name"), "uid": meta.get("uid"), "owner": _owner_ref(obj)}
 
 
+def _init_state(status: dict) -> str:
+    """`running`, `waiting:<reason>`, `terminated:<reason>` for the first init container."""
+    for init in status.get("initContainerStatuses") or []:
+        state = init.get("state") or {}
+        for name in ("running", "waiting", "terminated"):
+            if state.get(name) is not None:
+                reason = (state.get(name) or {}).get("reason") or ""
+                return f"{name}:{reason}" if reason else name
+    return ""
+
+
 def _pod_summary(p: dict) -> dict:
     status = p.get("status") or {}
     containers = status.get("containerStatuses") or []
@@ -173,6 +184,19 @@ def _pod_summary(p: dict) -> dict:
         "restarts": sum(c.get("restartCount", 0) for c in containers),
         "last_termination": last_term,
         "ready": all(c.get("ready") for c in containers) if containers else False,
+        # PodScheduled is the difference between "the scheduler cannot place it" and
+        # "it is placed and something else is wrong".
+        "scheduled": any(
+            c.get("type") == "PodScheduled" and str(c.get("status")) == "True"
+            for c in status.get("conditions") or []
+        ),
+        "initialized": any(
+            c.get("type") == "Initialized" and str(c.get("status")) == "True"
+            for c in status.get("conditions") or []
+        ),
+        # Init containers have their own status list; a scanner that reads only
+        # containerStatuses cannot see a pod that never got past its init container.
+        "init_state": _init_state(status),
         "node": (p.get("spec") or {}).get("nodeName"),
         "labels": (p.get("metadata") or {}).get("labels") or {},
         "claims": [

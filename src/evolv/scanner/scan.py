@@ -43,6 +43,29 @@ def sanitize(text: str, limit: int = 80) -> str:
     return flat.translate(_BRACKETS)[:limit]
 
 
+def ready_capacity(workload: ObjRef, snap: Snapshot, match: Match) -> int | None:
+    """How many replicas of this workload are ready, as the cluster reports it.
+
+    A pod-level finding inherits its controller's capacity: a crash loop in one replica
+    of a healthy Deployment is degradation, not an outage.
+    """
+    if match.ready_replicas is not None:
+        return match.ready_replicas
+    if workload.kind == "Job":
+        # A Job's capacity is its successful completions: a Job that gave up has none.
+        for job in snap.jobs:
+            if job.get("name") == workload.name:
+                return int(job.get("succeeded") or 0)
+        return None
+    for workloads in (snap.deployments, snap.statefulsets, snap.daemonsets):
+        for entry in workloads:
+            if entry.get("name") == workload.name:
+                return int(entry.get("ready") or 0)
+    if workload.kind == "Pod":
+        return 1 if (match.obj or {}).get("ready") else 0
+    return None
+
+
 def workload_for(match: Match, snap: Snapshot) -> ObjRef:
     """The object a finding is about: the controller for a pod, the object otherwise."""
     if match.kind == "Pod":
@@ -102,7 +125,7 @@ def scan(snap: Snapshot, cluster_fp: str, windows: Windows = DEFAULT_WINDOWS) ->
                 since=min(_since(item) for item in items),
                 count=count,
                 signature=f"{head.kind}:{head.reason}:{issue}",
-                ready_replicas=head.ready_replicas,
+                ready_replicas=ready_capacity(workload, snap, head),
                 unverified=head.unverified,
             )
         )

@@ -111,7 +111,24 @@ def classify_pod(pod: dict, snap: Snapshot, windows: Windows = DEFAULT_WINDOWS) 
                 subject=name,
                 obj=pod,
             )
+    init_state = str(pod.get("init_state") or "")
+    if init_state.startswith("waiting:") or (
+        init_state == "running" and not pod.get("initialized", False)
+    ):
+        # The pod never becomes Initialized, so the application container never starts.
+        return Match(
+            "Pod",
+            "InitStuck",
+            "init_stuck",
+            f"init container {init_state}",
+            subject=name,
+            obj=pod,
+        )
     if pod.get("phase") == "Pending":
+        if pod.get("scheduled"):
+            # Placed on a node, so the scheduler is not the fault: a container that
+            # cannot start is a different class, and none of the scheduling ones apply.
+            return None
         # A pod waiting on an unbound claim is a storage fault, not a scheduling one; the
         # generic answer would send the reader to the scheduler for a missing volume.
         pending = [c for c in pod.get("claims") or [] if claim_pending(snap, c)]
