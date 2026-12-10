@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 
 from evolv.memory.runbooks import signature as make_signature
-from evolv.scanner.classify import first
+from evolv.scanner.classify import DEFAULT_WINDOWS, Windows, first
 from evolv.scanner.snapshot import Snapshot, ingress_backends, triage_snapshot
 
 __all__ = [
@@ -47,13 +47,13 @@ TAXONOMY = [
 ]
 
 
-def _classify(snap: Snapshot) -> tuple[str, str, str]:
+def _classify(snap: Snapshot, windows: Windows = DEFAULT_WINDOWS) -> tuple[str, str, str]:
     """(kind, reason, error_class): the worst thing the shared classifier found."""
-    return first(snap)
+    return first(snap, windows)
 
 
-def signature_for(snap: Snapshot) -> str:
-    kind, reason, error_class = _classify(snap)
+def signature_for(snap: Snapshot, windows: Windows = DEFAULT_WINDOWS) -> str:
+    kind, reason, error_class = _classify(snap, windows)
     return make_signature(kind, reason, error_class)
 
 

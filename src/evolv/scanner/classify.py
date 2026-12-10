@@ -21,6 +21,24 @@ STARTUP_GRACE_S = 120
 # A pod being deleted for less than this is a rollout in progress, not a stuck finalizer.
 TERMINATING_GRACE_S = 60
 
+
+@dataclass(frozen=True)
+class Windows:
+    """The two age thresholds, as policy rather than as constants in a rule.
+
+    A slow cluster wants a longer startup grace; a tight one wants it shorter, and an
+    operator can say so per context instead of patching the classifier.
+    """
+
+    startup_grace_s: int = STARTUP_GRACE_S
+    terminating_grace_s: int = TERMINATING_GRACE_S
+
+    def describe(self) -> str:
+        return f"grace {self.startup_grace_s}s · terminating {self.terminating_grace_s}s"
+
+
+DEFAULT_WINDOWS = Windows()
+
 IMAGE_PULL = ("ImagePullBackOff", "ErrImagePull", "InvalidImageName")
 CONFIG = ("CreateContainerConfigError", "CreateContainerError")
 SCHEDULING_EVENTS = {
@@ -64,11 +82,11 @@ def age_seconds(snap: Snapshot, stamp: object) -> float | None:
     return (now - then).total_seconds()
 
 
-def classify_pod(pod: dict, snap: Snapshot) -> Match | None:
+def classify_pod(pod: dict, snap: Snapshot, windows: Windows = DEFAULT_WINDOWS) -> Match | None:
     """The first thing wrong with one pod, in the order a human would look."""
     name = pod.get("name") or ""
     deleting = age_seconds(snap, pod.get("deleting"))
-    if deleting is not None and deleting < TERMINATING_GRACE_S:
+    if deleting is not None and deleting < windows.terminating_grace_s:
         return None  # a pod on its way out is not a finding
     for reason in pod.get("reasons") or []:
         if reason in IMAGE_PULL:
@@ -115,7 +133,7 @@ def classify_pod(pod: dict, snap: Snapshot) -> Match | None:
         return Match("Pod", "OOMKilled", "crash_oom", "OOMKilled", subject=name, obj=pod)
     if pod.get("phase") == "Running" and not pod.get("ready"):
         started = age_seconds(snap, pod.get("started"))
-        if started is not None and started < STARTUP_GRACE_S:
+        if started is not None and started < windows.startup_grace_s:
             return None  # still inside its startup grace period
         return Match("Pod", "NotReady", "probe", "Running but not ready", subject=name, obj=pod)
     return None
@@ -306,11 +324,11 @@ def classify_pdb(pdb: dict) -> Match | None:
     return None
 
 
-def matches(snap: Snapshot) -> list[Match]:
+def matches(snap: Snapshot, windows: Windows = DEFAULT_WINDOWS) -> list[Match]:
     """Every match, in the order the diagnosis has always considered them."""
     found: list[Match] = []
     for pod in snap.pods:
-        match = classify_pod(pod, snap)
+        match = classify_pod(pod, snap, windows)
         if match is not None:
             found.append(match)
     for event in snap.events:
@@ -355,21 +373,21 @@ def matches(snap: Snapshot) -> list[Match]:
     return found
 
 
-def hints(snap: Snapshot) -> list[Match]:
+def hints(snap: Snapshot, windows: Windows = DEFAULT_WINDOWS) -> list[Match]:
     """Unverified suggestions, offered only when the cluster reports no error at all.
 
     A deny policy beside a failing workload is noise: the workload's own finding is what
     to look at. Kept out of `matches()` so a hint can never change a diagnosis.
     """
-    if matches(snap):
+    if matches(snap, windows):
         return []
     found = [classify_policy(policy) for policy in snap.networkpolicies]
     return [match for match in found if match is not None]
 
 
-def first(snap: Snapshot) -> tuple[str, str, str]:
+def first(snap: Snapshot, windows: Windows = DEFAULT_WINDOWS) -> tuple[str, str, str]:
     """(kind, reason, issue) for the signature: the first match, or healthy."""
-    found = matches(snap)
+    found = matches(snap, windows)
     if not found:
         return "Workload", "Healthy", "healthy"
     match = found[0]

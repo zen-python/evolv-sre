@@ -46,7 +46,10 @@ def make_plan(deps: Any):
     async def triage_and_plan(state: AgentState) -> dict:
         ns = state.get("namespace") or "default"
         snap = await triage_snapshot(deps.fetch, ns, state.get("target"))
-        sig = signature_for(snap)
+        # The windows are policy: a slow cluster's grace is longer, and the signature a
+        # runbook is keyed on has to be computed the same way the screen computes it.
+        windows = deps.windows_for(state.get("context"))
+        sig = signature_for(snap, windows)
         hints = [
             as_hint(rb)
             for rb in deps.runbooks.retrieve(state["cluster_fp"], sig, state.get("symptom", ""), 3)

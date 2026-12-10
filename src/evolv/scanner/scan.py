@@ -12,7 +12,7 @@ import re
 from datetime import UTC, datetime
 
 from evolv.refs import ObjRef
-from evolv.scanner.classify import Match, hints, matches
+from evolv.scanner.classify import DEFAULT_WINDOWS, Match, Windows, hints, matches
 from evolv.scanner.model import Finding
 from evolv.scanner.snapshot import Snapshot
 
@@ -72,19 +72,19 @@ def _since(match: Match) -> datetime:
     return datetime.now(UTC)
 
 
-def scan(snap: Snapshot, cluster_fp: str) -> list[Finding]:
+def scan(snap: Snapshot, cluster_fp: str, windows: Windows = DEFAULT_WINDOWS) -> list[Finding]:
     """Every finding in the snapshot, worst first.
 
     Severity is decided per finding; the order puts CRIT before WARN before INFO and, at
     equal severity, the oldest first, so a screen does not reshuffle between refreshes.
     """
     groups: dict[tuple[str, str], list[Match]] = {}
-    for match in matches(snap):
+    for match in matches(snap, windows):
         workload = workload_for(match, snap)
         groups.setdefault((workload.key(), match.issue), []).append(match)
     # Hints are grouped the same way and marked, so a screen can show them as something to
     # investigate rather than as a fault.
-    for match in hints(snap):
+    for match in hints(snap, windows):
         workload = workload_for(match, snap)
         groups.setdefault((workload.key(), match.issue), []).append(match)
     findings: list[Finding] = []

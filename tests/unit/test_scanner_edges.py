@@ -7,11 +7,16 @@ the count changes, a class that silently changed, or a pod attributed to nothing
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from evolv.scanner.classify import first
+from evolv.scanner.classify import (
+    STARTUP_GRACE_S,
+    TERMINATING_GRACE_S,
+    Windows,
+    first,
+)
 from evolv.scanner.scan import sanitize, scan
 from evolv.scanner.snapshot import Snapshot
 
@@ -416,3 +421,99 @@ def test_the_intended_differences_are_the_documented_ones():
     )
     assert _legacy_classify(pvc) == ("Pod", "Pending", "scheduling")
     assert first(pvc) == ("Pod", "Pending", "scheduling_pvc")
+
+
+# ---- the windows are policy, with boundaries ------------------------------
+
+
+def _at(seconds_ago: int, **overrides):
+    started = (NOW - timedelta(seconds=seconds_ago)).isoformat()
+    return pod(**{"started": started, "ready": False, **overrides})
+
+
+def test_a_pod_one_second_inside_the_startup_grace_is_not_a_finding():
+    assert scan(snapshot(pods=[_at(STARTUP_GRACE_S - 1)]), CLUSTER) == []
+
+
+def test_a_pod_exactly_at_the_startup_grace_is_a_finding():
+    """The window is half-open, `[0, grace)`: at the grace the pod has had its time.
+
+    Both windows follow the same rule, which is why they are tested together.
+    """
+    found = scan(snapshot(pods=[_at(STARTUP_GRACE_S)]), CLUSTER)
+    assert [f.issue for f in found] == ["probe"]
+
+
+def test_a_pod_exactly_at_the_terminating_grace_is_a_finding():
+    deleting = (NOW - timedelta(seconds=TERMINATING_GRACE_S)).isoformat()
+    found = scan(snapshot(pods=[_at(3600, deleting=deleting)]), CLUSTER)
+    assert [f.issue for f in found] == ["probe"]
+
+
+def test_a_pod_one_second_inside_the_terminating_grace_is_not():
+    deleting = (NOW - timedelta(seconds=TERMINATING_GRACE_S - 1)).isoformat()
+    assert scan(snapshot(pods=[_at(3600, deleting=deleting)]), CLUSTER) == []
+
+
+def test_a_wider_window_from_policy_suppresses_a_finding_the_default_would_raise():
+    """A slow cluster says so in policy, and the board judges by it."""
+    snap = snapshot(pods=[_at(200)])
+    assert [f.issue for f in scan(snap, CLUSTER)] == ["probe"]
+    wider = Windows(startup_grace_s=300, terminating_grace_s=60)
+    assert scan(snap, CLUSTER, wider) == []
+
+
+def test_a_narrower_window_from_policy_raises_a_finding_the_default_would_hold():
+    snap = snapshot(pods=[_at(30)])
+    assert scan(snap, CLUSTER) == []
+    tighter = Windows(startup_grace_s=10, terminating_grace_s=60)
+    assert [f.issue for f in scan(snap, CLUSTER, tighter)] == ["probe"]
+
+
+def test_the_windows_are_described_for_the_footer():
+    assert Windows().describe() == "grace 120s · terminating 60s"
+    assert Windows(300, 90).describe() == "grace 300s · terminating 90s"
+
+
+def test_policy_supplies_the_windows_and_defaults_when_it_does_not():
+    from evolv.policy import parse_policy
+
+    default = parse_policy(None).for_context("any")
+    assert (default.startup_grace_s, default.terminating_grace_s) == (
+        STARTUP_GRACE_S,
+        TERMINATING_GRACE_S,
+    )
+    tuned = parse_policy(
+        {"clusters": [{"match": {"context": "slow"}, "startup_grace_s": 600}]}
+    ).for_context("slow")
+    assert tuned.startup_grace_s == 600 and tuned.terminating_grace_s == TERMINATING_GRACE_S
+
+
+def test_the_triage_footer_shows_the_windows_it_judges_by(agent_home):
+    """A threshold nobody can see is a threshold nobody can argue with."""
+    import asyncio
+
+    from textual.widgets import Static
+
+    from evolv.tui.app import AgentApp
+
+    agent_home.mkdir(parents=True, exist_ok=True)
+    (agent_home / "policy.yaml").write_text(
+        "clusters:\n  - match: {context: slow}\n    startup_grace_s: 600\n    terminating_grace_s: 90\n"
+    )
+
+    class _Session:
+        context = "slow"
+
+    app = AgentApp(context="slow")
+    app.session = _Session()
+    app.cluster_fp = "fp"
+    app.current_thread = None
+
+    async def render() -> str:
+        async with app.run_test() as pilot:
+            app._render_cluster()
+            await pilot.pause()
+            return str(app.query_one("#cluster", Static).content)
+
+    assert "grace 600s · terminating 90s" in asyncio.run(render())
