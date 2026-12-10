@@ -98,3 +98,33 @@ def test_a_hint_sorts_after_every_real_finding():
     for sid in [str(e["id"]) for e in expected()]:
         states = [f.unverified for f in scan(snapshot_of(sid), CLUSTER_FP)]
         assert states == sorted(states), f"{sid}: a hint must come last"
+
+
+# ---- the scenarios written after the classifier, never tuned on ----
+
+
+def test_13_a_crash_loop_is_found_as_crash_exit():
+    found = issues("13")
+    assert "crash_exit" in found, sorted(found)
+
+
+def test_28_a_selector_matching_nothing_is_found_as_network_selector():
+    found = issues("28")
+    assert "network_selector" in found, sorted(found)
+
+
+def test_the_held_out_scenarios_produce_no_extra_rows():
+    """An extra row is as much a failure as a missing one: it sends a reader elsewhere."""
+    for sid, cls in (("13", "crash_exit"), ("28", "network_selector")):
+        assert issues(sid) == {cls}, sorted(issues(sid))
+
+
+def test_a_crash_loop_with_nothing_ready_is_only_a_warning_today():
+    """Recorded, not fixed: SPEC-v3.1 §2.1 says CRIT when no ready capacity is left.
+
+    13 has one replica and it is crashlooping, so the rule says CRIT. `severity_for`
+    only escalates classes listed in CRIT, and `crash_exit` is not one of them. Changing
+    it now would be tuning a rule on the held-out data that exposed it.
+    """
+    finding = next(f for f in scan(snapshot_of("13"), CLUSTER_FP) if f.issue == "crash_exit")
+    assert finding.severity == "WARN"

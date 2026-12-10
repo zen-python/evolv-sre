@@ -31,8 +31,15 @@ PRICES: dict[str, tuple[float, float]] = {
 }
 DEFAULT_PRICE = (5.0, 15.0)
 
-# Scenarios the harness must never tune on: they are held out until the end.
-HELD_OUT = ("09", "10")
+
+# Which scenarios may be tuned on comes from the ground truth, not from a second list
+# that can drift from it: `role` is `development`, `tuning` or `held_out`.
+def held_out() -> tuple[str, ...]:
+    from evolv.chaos import expected
+
+    return tuple(str(e["id"]) for e in expected() if e.get("role") == "held_out")
+
+
 MIN_RUNS = 5
 
 KEY_SHAPES = re.compile(r"(sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})")
@@ -229,7 +236,7 @@ def run_scenario(
             steps=int(out.get("steps", 0) or 0),
             status="aborted",
             category=f"budget_exceeded:{aborted}",
-            held_out=scenario in HELD_OUT,
+            held_out=scenario in held_out(),
         )
     return RunRecord(
         scenario=scenario,
@@ -240,7 +247,7 @@ def run_scenario(
         steps=int(out.get("steps", 0) or 0),
         status=str((out.get("rca") or {}).get("status", "unknown")),
         category=str((out.get("rca") or {}).get("root_cause", {}).get("cls", "unknown")),
-        held_out=scenario in HELD_OUT,
+        held_out=scenario in held_out(),
     )
 
 

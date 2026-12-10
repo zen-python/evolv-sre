@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -71,11 +72,19 @@ def main() -> int:
     global SERVER_VERSION
     SERVER_VERSION = server_version(CONTEXT)
     print(f"server {SERVER_VERSION}, recorder v{RECORDER_VERSION}", flush=True)
+    # Anything a previous interrupted recording left behind goes first.
+    cleanup(CONTEXT, run_id=None)
     OUT.mkdir(parents=True, exist_ok=True)
     failures: list[str] = []
+    # Optional ids on the command line: recording one scenario must not need the rest.
+    only = {a.upper() for a in sys.argv[1:]}
     for entry in expected():
+        if only and str(entry["id"]).upper() not in only:
+            continue
         sid = str(entry["id"])
-        ns = f"agent-chaos-{sid.lower()}-rec"
+        # Unique per invocation: a fixed name collides with a namespace the previous
+        # run is still deleting, and the apply then lands nowhere.
+        ns = f"agent-chaos-{sid.lower()}-rec{int(time.time()) % 100000}"
         manifests = [namespace_manifest(ns, "record"), *_stage(entry, ns, sid)]
         print(f"== {sid} {entry['cls']}", flush=True)
         try:

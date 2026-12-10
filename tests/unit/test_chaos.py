@@ -27,7 +27,8 @@ def _pods(ns: str) -> list[dict]:
 
 def test_every_scenario_has_ground_truth_and_a_manifest():
     ids = [e["id"] for e in expected()]
-    assert len(ids) == 14 and len(set(ids)) == len(ids), ids
+    assert len(ids) == len(set(ids)), ids
+    assert len(ids) >= 14, "the standard set has not shrunk"
     created = {d["metadata"]["name"] for d in _docs() if d.get("kind") == "Namespace"}
     assert {e["namespace"] for e in expected()} == created
 

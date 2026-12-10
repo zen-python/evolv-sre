@@ -5,12 +5,12 @@ import json
 import pytest
 
 from evolv.eval.harness import (
-    HELD_OUT,
     BudgetExceeded,
     Caps,
     Meter,
     RunRecord,
     dry_run_argv,
+    held_out,
     run_scenario,
     save_records,
     scan_prompts,
@@ -126,7 +126,9 @@ def test_the_summary_reports_pass_rate_steps_and_cost_and_labels_held_out():
 
 
 def test_held_out_scenarios_are_named():
-    assert set(HELD_OUT) == {"09", "10"}
+    # 09 was tuned on and is now a tuning scenario; 10 has never been read. The two
+    # unseen ones were written after the classifier and have not been run.
+    assert set(held_out()) == {"10", "13", "28"}
 
 
 def test_records_are_saved_as_json(tmp_path):
