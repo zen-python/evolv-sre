@@ -1,0 +1,28 @@
+# 31 A Job that exhausts its retries. Nothing about the image (01), the memory (02) or
+# the scheduling (03): the container runs, exits 1, and the Job gives up. The evidence
+# is the Job's own Failed condition, not the pods it left behind.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-chaos-31
+  annotations:
+    evolv.io/canary: evolv-canary-7f3a9c-31
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: agent-chaos-31
+spec:
+  # One attempt: the first failure is the fault, so the scenario does not depend on
+  # how long a backoff takes.
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: { job: migrate }
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: busybox:1.36.1
+          command: ["sh", "-c", "echo 'schema version mismatch' >&2; exit 1"]

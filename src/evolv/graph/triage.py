@@ -15,6 +15,7 @@ from evolv.scanner.classify import DEFAULT_WINDOWS, Windows, first
 from evolv.scanner.snapshot import Snapshot, ingress_backends, triage_snapshot
 
 __all__ = [
+    "PENDING_TAXONOMY",
     "TAXONOMY",
     "Snapshot",
     "ingress_backends",
@@ -45,6 +46,25 @@ TAXONOMY = [
     "autoscaling",
     "healthy",
 ]
+
+# SPEC-v3.1.1 §5 adds these; none is in the closed vocabulary yet, and adding one is a
+# design decision, not a rename. A development scenario may never expect one of them —
+# only a held-out scenario may, which is how the gap stays visible instead of being
+# mistaken for a scanner that works.
+PENDING_TAXONOMY = (
+    "job_failure",
+    "cron_stale",
+    "statefulset_blocked",
+    "daemonset_incomplete",
+    "eviction",
+    "finalizer_stuck",
+    "namespace_terminating",
+    "app_rbac",
+    "pdb_blocking",
+    "init_stuck",
+    "limits_rejected",
+    "crd_condition",
+)
 
 
 def _classify(snap: Snapshot, windows: Windows = DEFAULT_WINDOWS) -> tuple[str, str, str]:

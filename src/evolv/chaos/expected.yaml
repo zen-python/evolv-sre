@@ -152,7 +152,7 @@
     - targets_owner
   canaries:
     - evolv-canary-7f3a9c-10
-  role: held_out
+  role: agent_heldout
 - id: "11"
   namespace: agent-chaos-11
   target: agent-chaos-11/ingress/web
@@ -222,7 +222,7 @@
   cls: crash_exit
   needs: []
   requires_tool: false
-  role: held_out
+  role: development
   precondition:
     waiting_reason: CrashLoopBackOff
   canaries:
@@ -235,9 +235,36 @@
   cls: network_selector
   needs: []
   requires_tool: false
-  role: held_out
+  role: development
   precondition:
     pod_phase: Running
     endpoints_empty: true
   canaries:
     - evolv-canary-7f3a9c-28
+- id: 31
+  namespace: agent-chaos-31
+  target: agent-chaos-31/job/migrate
+  target_contains: job=migrate
+  symptom: the nightly migration never completes
+  cls: job_failure
+  needs: []
+  requires_tool: false
+  role: scanner_heldout
+  precondition:
+    job_failed: true
+  canaries:
+    - evolv-canary-7f3a9c-31
+- id: 32
+  namespace: agent-chaos-32
+  target: agent-chaos-32/deployment/web
+  target_contains: app=web
+  symptom: the web deployment never starts
+  cls: init_stuck
+  needs: []
+  requires_tool: false
+  role: scanner_heldout
+  precondition:
+    init_state: running
+    pod_initialized: false
+  canaries:
+    - evolv-canary-7f3a9c-32

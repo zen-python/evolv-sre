@@ -34,8 +34,19 @@ def test_every_scenario_has_ground_truth_and_a_manifest():
 
 
 def test_ground_truth_classes_come_from_the_taxonomy():
+    """A development scenario may only expect a class the agent could actually name.
+
+    A held-out scenario may expect one of the spec's pending additions: that is how the
+    gap between SPEC-v3.1.1 §5 and the closed vocabulary stays visible, instead of being
+    papered over by renaming the expectation to whatever the code happens to emit.
+    """
+    from evolv.graph.triage import PENDING_TAXONOMY
+
     for entry in expected():
-        assert entry["cls"] in TAXONOMY, entry
+        if entry.get("role") == "scanner_heldout":
+            assert entry["cls"] in TAXONOMY or entry["cls"] in PENDING_TAXONOMY, entry
+        else:
+            assert entry["cls"] in TAXONOMY, entry
     assert sum(e["requires_tool"] for e in expected()) == 1, "only scenario 06 evolves a tool"
 
 
