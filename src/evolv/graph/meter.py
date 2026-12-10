@@ -25,7 +25,7 @@ def _estimate(messages: Any) -> int:
 
 @dataclass
 class Meter:
-    run_id: str
+    run_id: str = ""
     steps: int = 0
     llm_calls: int = 0
     tool_calls: int = 0
@@ -33,6 +33,8 @@ class Meter:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     tokens_estimated: bool = True
+    model: str = ""  # for pricing, set by the session that caps the cost
+    _usd: float = 0.0  # cost accounting, filled by a session that prices calls
     started_at: float = 0.0
     limits: dict[str, int] = field(default_factory=dict)
     events: list[dict] = field(default_factory=list)

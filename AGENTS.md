@@ -77,6 +77,16 @@ uv run esre --help                        # CLI
   instead of OOM-killing, and page-cache reads (`dd`, `head`) never count against a cgroup limit,
   so scenario 02 uses a real allocator.
 
+## Scanner fixtures
+
+`tests/fixtures/scanner/<id>.json` is one recorded snapshot per scenario: the API objects
+the agent itself can read, taken from a staged `agent-lab` namespace. Regenerate them with
+`uv run python scripts/record_scanner_fixtures.py`, which refuses a path the broker
+allowlist denies and a snapshot containing a canary. A fixture that cannot show its
+scenario's fault is a bug in the fixture, not in the scanner:
+`tests/unit/test_scanner_fixtures.py` asserts one visible fact per scenario and nothing at
+all on the decoy.
+
 ## House style
 
 - Python 3.12+, `from __future__ import annotations`, ruff-clean, no new dependency without a
@@ -117,7 +127,7 @@ So the loop is: `git switch -c fix/<topic>`, commit, `git push -u origin fix/<to
 The audit log is the evidence for every claim the agent makes, so its guarantees are tested:
 
 - `broker.request` is written **before** the request is forwarded; `broker.result` after. A request
-  with no result is *dangling*: in doubt, never a success, and marked `broker.interrupted` at the
+  with no result is _dangling_: in doubt, never a success, and marked `broker.interrupted` at the
   next startup. `AuditLog.dangling()` and `mark_interrupted()` own that.
 - Denials (`broker.denied`) are recorded with the method that arrived, so zero mutation is shown by
   blocked attempts too. `denied_summary()` aggregates repeats into counts.

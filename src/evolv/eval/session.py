@@ -1,0 +1,204 @@
+"""One live session: apply, check, run, dry-run, record, clean up, report.
+
+Every step is a callable so the tests drive the whole sequence with fakes. The order is
+the safety order: nothing runs until the identity and fingerprint are proven, nothing
+is applied until the namespace is fresh, and cleanup runs whatever happens.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from evolv.eval.cleanup import namespace_manifest
+from evolv.eval.harness import Meter, RunRecord, run_scenario
+from evolv.eval.live import Naming
+from evolv.eval.precondition import require_canaries
+from evolv.eval.smoke import Check, checklist, passed
+from evolv.eval.stage import role_binding
+
+
+@dataclass
+class Deps:
+    """Everything a session needs from the outside world, injected."""
+
+    preflight: Callable[[], list[Any]]
+    exists: Callable[[str], bool]
+    apply: Callable[[list[dict]], None]
+    cleanup: Callable[[str], None]
+    observe: Callable[[str, dict], dict]
+    run_agent: Callable[[str, dict], dict]
+    dry_run: Callable[[dict], dict | None]
+    prompts: Callable[[], list[str]]
+    record: Callable[[RunRecord], None]
+    meter: Meter
+    precondition_timeout_s: float = 120.0
+    verify_binding: Callable[[str], Any] = lambda ns: None
+
+
+@dataclass
+class SessionResult:
+    records: list[RunRecord] = field(default_factory=list)
+    checks: list[Check] = field(default_factory=list)
+    aborted: str | None = None
+
+    @property
+    def ok(self) -> bool:
+        return passed(self.checks) and self.aborted is None
+
+
+def run_session(
+    *,
+    deps: Deps,
+    scenarios: list[dict],
+    naming: Naming,
+    run_id: str,
+    caps_usd: float,
+    canaries: list[str],
+    canary_scan: Callable[[list[str], list[str]], list[str]],
+    attempts: int = 1,
+    on_plan: Callable[[str], None] | None = None,
+) -> SessionResult:
+    """Run every scenario `attempts` times; never leaves a namespace behind."""
+    deps.preflight()
+    result = SessionResult()
+    for entry in scenarios:
+        sid = str(entry["id"])
+        for attempt in range(1, attempts + 1):
+            ns = naming.namespace(sid)
+            if deps.exists(ns):
+                raise RuntimeError(f"namespace {ns} already exists; run cleanup first")
+            # Namespace, then the dry-run binding, then the workloads: the grant
+            # exists before anything it covers is applied.
+            manifests = (
+                namespace_manifest(ns, run_id),
+                role_binding(ns),
+                *_stage(entry, ns, run_id),
+            )
+            try:
+                deps.apply(list(manifests))
+            except Exception as exc:  # a staging failure is a result, not a traceback
+                deps.cleanup(ns)
+                record = RunRecord(
+                    scenario=sid,
+                    attempt=attempt,
+                    model=deps.meter.model,
+                    tokens=0,
+                    usd=0.0,
+                    steps=0,
+                    status="failed",
+                    category="staging_failed",
+                )
+                deps.record(record)
+                result.records.append(record)
+                result.aborted = f"staging_failed: {str(exc)[:200]}"
+                result.checks = _checks(
+                    deps, record, {}, entry, ns, caps_usd, canaries, canary_scan
+                )
+                return result
+            try:
+                # The binding exists now: prove it grants what it should, before a
+                # workload is applied, and clean up if it does not.
+                deps.verify_binding(ns)
+                from evolv.eval.precondition import NotManifested, wait_for
+
+                # The fault must be visible before the agent is asked about it, or a
+                # slow cluster is scored as an agent failure.
+                require_canaries(canaries, lambda ns=ns, e=entry: deps.observe(ns, e))
+                try:
+                    observed = wait_for(
+                        lambda ns=ns, e=entry: deps.observe(ns, e),
+                        entry.get("precondition") or {},
+                        timeout_s=deps.precondition_timeout_s,
+                    ).observed
+                except NotManifested:
+                    record = RunRecord(
+                        scenario=sid,
+                        attempt=attempt,
+                        model=deps.meter.model,
+                        tokens=0,
+                        usd=0.0,
+                        steps=0,
+                        status="failed",
+                        category="not_manifested",
+                    )
+                    deps.record(record)
+                    result.records.append(record)
+                    if on_plan is not None:
+                        on_plan(f"{sid} attempt {attempt}: failed (not_manifested)")
+                    continue
+                record = run_scenario(
+                    sid,
+                    attempt,
+                    meter=deps.meter,
+                    run=lambda ns=ns, e=entry: deps.run_agent(ns, e),
+                    cleanup=lambda ns=ns: deps.cleanup(ns),
+                )
+            finally:
+                deps.cleanup(ns)  # idempotent: the second call finds nothing
+            deps.record(record)
+            result.records.append(record)
+            if record.category.startswith("budget_exceeded"):
+                result.aborted = record.category
+                result.checks = _checks(
+                    deps, record, observed, entry, ns, caps_usd, canaries, canary_scan
+                )
+                return result
+            if on_plan is not None:
+                on_plan(f"{sid} attempt {attempt}: {record.status} ({record.category})")
+    result.checks = _checks(
+        deps,
+        result.records[-1] if result.records else None,
+        {},
+        scenarios[0] if scenarios else {},
+        "",
+        caps_usd,
+        canaries,
+        canary_scan,
+    )
+    return result
+
+
+def _checks(
+    deps: Deps,
+    record: RunRecord | None,
+    observed: dict,
+    entry: dict,
+    ns: str,
+    caps_usd: float,
+    canaries: list[str],
+    canary_scan: Callable[[list[str], list[str]], list[Any]],
+) -> list[Check]:
+    prompts = deps.prompts()
+    return checklist(
+        record=record.as_dict() if record else None,
+        prompt_log=prompts,
+        canary_problems=list(canary_scan(prompts, canaries)),
+        canaries=canaries,
+        namespace_gone=not deps.exists(ns),
+        spent_usd=deps.meter.session_usd,
+        cap_usd=caps_usd,
+        dry_run=deps.dry_run(entry),
+    )
+
+
+def _stage(entry: dict, ns: str, run_id: str) -> list[dict]:
+    """The scenario's objects, renamed for this run.
+
+    The file is found by the namespace the scenario declares, so `expected.yaml` stays
+    the single source of truth for which file belongs to which id.
+    """
+    from evolv.chaos import scenarios
+    from evolv.eval.stage import documents, stage
+
+    wanted = str(entry.get("namespace", ""))
+    for path in scenarios():
+        if any(
+            str((d.get("metadata") or {}).get("name", "")) == wanted
+            for d in documents(path)
+            if d.get("kind") == "Namespace"
+        ):
+            # A file holds several scenarios: stage only this one.
+            return stage(path, namespace=ns, run_id=run_id, only=str(entry["id"]))
+    raise RuntimeError(f"no scenario file declares namespace {wanted!r}")

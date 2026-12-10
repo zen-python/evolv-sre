@@ -63,7 +63,10 @@ src = ["src", "tests"]
 known-first-party = ["evolv", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "ASYNC", "S", "RUF"]
+# A001/A002 catch a parameter shadowing a builtin. Ruff has no rule for a parameter
+# shadowing an *import*; pyright catches that as reportOptionalCall/reportCallIssue
+# (docs/guardrail-loss.md).
+select = ["E", "F", "I", "UP", "B", "ASYNC", "S", "RUF", "A"]
 # ASYNC240: the agent writes small files on the event loop by design; the sizes
 # are bounded and the sandbox, not the host, carries the untrusted work.
 # S603/S607: subprocess runs fixed executables (bwrap, git, kubectl) with argv lists.
@@ -72,6 +75,8 @@ ignore = ["S101", "B008", "RUF001", "RUF002", "RUF003", "ASYNC240", "S603", "S60
 [tool.ruff.lint.per-file-ignores]
 # /tmp is the sandbox's private tmpfs, not the host's.
 "src/evolv/sandbox/runner.py" = ["S108"]
+# `k8s_ro.list` is the helper's public name, used by every generated script.
+"src/evolv/sandbox/k8s_ro.py" = ["A001"]
 "tests/**" = ["S", "B", "E501"]
 
 [tool.pyright]
@@ -85,7 +90,7 @@ root_package = "evolv"
 [[tool.importlinter.contracts]]
 name = "graph and runtime code never import bootstrap"
 type = "forbidden"
-source_modules = ["evolv.graph", "evolv.broker", "evolv.tools", "evolv.sandbox", "evolv.memory", "evolv.tui", "evolv.security", "evolv.report"]
+source_modules = ["evolv.graph", "evolv.broker", "evolv.tools", "evolv.sandbox", "evolv.memory", "evolv.tui", "evolv.security", "evolv.report", "evolv.scanner"]
 forbidden_modules = ["evolv.bootstrap"]
 
 [[tool.importlinter.contracts]]

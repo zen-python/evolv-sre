@@ -141,13 +141,13 @@ def new_budget(
 
 
 def budget_exhausted(b: Budget) -> str | None:
-    if b["steps"] >= b["steps_limit"]:
+    if b.get("steps", 0) >= b.get("steps_limit", 12):
         return "steps"
-    if b["tool_calls"] >= b["tool_calls_limit"]:
+    if b.get("tool_calls", 0) >= b.get("tool_calls_limit", 40):
         return "tool_calls"
-    if b["tokens"] >= b["tokens_limit"]:
+    if b.get("tokens", 0) >= b.get("tokens_limit", 150_000):
         return "tokens"
-    if time.time() - b["started_at"] >= b["wall_clock_s"]:
+    if time.time() - b.get("started_at", time.time()) >= b.get("wall_clock_s", 600):
         return "wall_clock"
     return None
 

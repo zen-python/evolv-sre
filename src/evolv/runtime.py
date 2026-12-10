@@ -232,6 +232,10 @@ class Runtime:
         from langchain_core.messages import HumanMessage, SystemMessage
 
         messages = [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)]
+        check_before = getattr(self.meter, "check_before_call", None)
+        if check_before is not None:
+            est_prompt_tokens = sum(len(str(getattr(m, "content", m))) for m in messages) // 4
+            check_before(est_prompt_tokens)
         resp = await self._llm.ainvoke(messages)
         before = self.meter.snapshot()
         self.meter.llm(messages, resp)
@@ -247,7 +251,53 @@ def _extract_json(text: str) -> dict:
     if text.startswith("```"):
         text = text.split("```")[1]
         text = text.removeprefix("json").strip()
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end < 0:
+    start = text.find("{")
+    if start < 0:
         raise ValueError(f"model returned no JSON object: {text[:200]}")
-    return json.loads(text[start : end + 1])
+    dec = json.JSONDecoder()
+    try:
+        obj, _ = dec.raw_decode(text, start)
+    except json.JSONDecodeError:
+        cleaned = strip_trailing_commas(text)
+        obj, _ = dec.raw_decode(cleaned, start)
+    return obj
+
+
+def strip_trailing_commas(text: str) -> str:
+    """Remove a comma that closes a container, leaving commas inside strings alone.
+
+    A regex over the whole text also rewrites string values: `"x,]"` became `"x]"`.
+    This walks the text, tracks whether it is inside a string, and drops a comma only
+    when the next non-space character outside a string is `}` or `]`.
+    """
+    out: list[str] = []
+    in_string = False
+    escape = False
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if in_string:
+            out.append(ch)
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_string = False
+            i += 1
+            continue
+        if ch == '"':
+            in_string = True
+            out.append(ch)
+            i += 1
+            continue
+        if ch == ",":
+            j = i + 1
+            while j < len(text) and text[j].isspace():
+                j += 1
+            if j < len(text) and text[j] in "}]":
+                i += 1  # drop the comma, keep the whitespace and the closer
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)

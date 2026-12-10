@@ -71,6 +71,8 @@ def test_a_path_outside_the_class_allowlist_is_refused():
                 "value": "x",
             }
         ],
+        kind="Deployment",
+        live=None,
     )
     assert errors and "may not touch" in errors[0]
 
@@ -85,6 +87,8 @@ def test_a_redacted_placeholder_is_refused():
                 "value": "REDACTED",
             }
         ],
+        kind="Deployment",
+        live=None,
     )
     assert errors and "redacted" in errors[0]
 
@@ -98,7 +102,7 @@ def test_a_patch_over_the_cap_is_refused():
         }
         for i in range(13)
     ]
-    assert any("cap" in e for e in guardrails("crash_oom", ops))
+    assert any("cap" in e for e in guardrails("crash_oom", ops, kind="Deployment", live=None))
 
 
 def test_metadata_outside_the_class_allowlist_is_refused():
@@ -295,14 +299,19 @@ def test_a_pod_rooted_finding_targets_its_controller():
 def test_denylists_inside_allowed_paths(path, value, reason):
     from evolv.graph.patchable import denied_value
 
-    assert any(reason in r for r in denied_value(path, value)), denied_value(path, value)
+    assert any(reason in r for r in denied_value(path, value, before=None)), denied_value(
+        path, value, before=None
+    )
 
 
 def test_a_tag_change_on_the_same_repository_is_allowed():
     from evolv.graph.patchable import denied_value
 
     assert (
-        denied_value("/spec/template/spec/containers/0/image", "registry.local/app/api:1.2") == []
+        denied_value(
+            "/spec/template/spec/containers/0/image", "registry.local/app/api:1.2", before=None
+        )
+        == []
     )
 
 
@@ -375,11 +384,14 @@ def test_a_registry_or_repository_change_is_denied():
     from evolv.graph.patchable import denied_value
 
     path = "/spec/template/spec/containers/0/image"
-    assert denied_value(path, "other.io/app/api:1.2", "registry.local/app/api:1.1")
-    assert denied_value(path, "registry.local/other/api:1.1", "registry.local/app/api:1.1")
-    assert denied_value(path, "registry.local/app/api:1.2", "registry.local/app/api:1.1") == []
+    assert denied_value(path, "other.io/app/api:1.2", before="registry.local/app/api:1.1")
+    assert denied_value(path, "registry.local/other/api:1.1", before="registry.local/app/api:1.1")
     assert (
-        denied_value(path, "registry.local/app/api@sha256:abc", "registry.local/app/api:1.1") == []
+        denied_value(path, "registry.local/app/api:1.2", before="registry.local/app/api:1.1") == []
+    )
+    assert (
+        denied_value(path, "registry.local/app/api@sha256:abc", before="registry.local/app/api:1.1")
+        == []
     )
 
 
@@ -387,7 +399,7 @@ def test_latest_is_a_warning():
     from evolv.graph.patchable import denied_value
 
     path = "/spec/template/spec/containers/0/image"
-    assert any(":latest" in r for r in denied_value(path, "app/api:latest", "app/api:1.0"))
+    assert any(":latest" in r for r in denied_value(path, "app/api:latest", before="app/api:1.0"))
 
 
 def test_test_ops_do_not_count_toward_the_cap():
@@ -398,8 +410,10 @@ def test_test_ops_do_not_count_toward_the_cap():
         for _ in range(12)
     ]
     tests = [{"op": "test", "path": f"/spec/x{i}", "value": 1} for i in range(12)]
-    assert guardrails("crash_oom", tests + changes) == []
-    assert guardrails("crash_oom", [*changes, changes[0]]), "thirteen changes still hits the cap"
+    assert guardrails("crash_oom", tests + changes, kind="Deployment", live=None) == []
+    assert guardrails("crash_oom", [*changes, changes[0]], kind="Deployment", live=None), (
+        "thirteen changes still hits the cap"
+    )
 
 
 # ---- quantity parsing fails toward risk ------------------------------------
@@ -534,7 +548,7 @@ def test_the_env_guard_and_redaction_share_one_pattern_list():
     assert patchable._SECRETISH is redact.SENSITIVE_NAME
     for name in ("DSN_URL", "PRIVATE_KEY", "CLIENT_CERT", "AUTH_TOKEN"):
         assert patchable.denied_value(
-            "/spec/template/spec/containers/0/env", {"name": name, "value": "x"}, []
+            "/spec/template/spec/containers/0/env", {"name": name, "value": "x"}, before=[]
         )
 
 

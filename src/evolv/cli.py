@@ -11,7 +11,12 @@ import typer
 
 from evolv.eval.scoring import summarize
 
-app = typer.Typer(add_completion=False, help="Evolv-SRE: An Evolving SRE Agent for Kubernetes.")
+app = typer.Typer(
+    add_completion=False,
+    help="Evolv-SRE: An Evolving SRE Agent for Kubernetes.",
+    # A traceback's locals could carry the credential or a cluster value.
+    pretty_exceptions_show_locals=False,
+)
 
 EXIT_OK = 0
 EXIT_FAIL = 1
@@ -246,6 +251,172 @@ def tools(
         reg.rollback(name, version)
     else:
         raise typer.BadParameter("usage: tools [list|disable|rollback] --name X [--version V]")
+
+
+@app.command()
+def live(
+    context: str = typer.Option(None, "--context", "-c", help="the lab context"),
+    scenario: list[str] = typer.Option(None, "--scenario", help="scenario id; repeatable"),
+    runs: int = typer.Option(1, "--runs", help="runs per scenario"),
+    seed: int = typer.Option(
+        None, "--seed", help="reproduce a session; omitted, a random seed is chosen and printed"
+    ),
+    preflight: bool = typer.Option(
+        False, "--preflight", help="check the dry-run identity and fingerprint, nothing else"
+    ),
+    caps: str = typer.Option(None, "--caps", help="run_tokens=..,run_usd=..,session_..=.."),
+    smoke: bool = typer.Option(False, "--smoke", help="one scenario, one run"),
+    plan: bool = typer.Option(False, "--plan", help="print the plan and execute nothing"),
+    confirm: str = typer.Option(None, "--confirm", help="the context name, typed"),
+    yes: bool = typer.Option(False, "--yes", help="skip the typed confirmation"),
+) -> None:
+    """Plan or run a live validation session against the lab. Never touches another cluster."""
+    from evolv.config import settings
+    from evolv.eval.live import commit_of, verify_cluster
+    from evolv.eval.preflight import (
+        IdentityTooBroad,
+        check_identity,
+        check_reader,
+        cluster_features,
+    )
+    from evolv.eval.runner_live import Refused, make_plan, parse_caps
+    from evolv.eval.runner_live import confirm as require_confirmation
+    from evolv.runtime import Runtime
+
+    if preflight:
+        lab = context or "agent-lab"
+        try:
+            verify_cluster(lab)
+            checks = check_identity(lab) + check_reader(lab)
+        except IdentityTooBroad as exc:
+            typer.echo(f"identity too broad: {exc}", err=True)
+            typer.echo(
+                "if your admin identity cannot impersonate, preflight reports every check "
+                "as denied; grant `impersonate` on serviceaccounts or use an admin.",
+                err=True,
+            )
+            raise typer.Exit(EXIT_FAIL) from exc
+        except Exception as exc:  # an unreachable lab is a preflight failure, not a crash
+            typer.echo(f"preflight failed: {exc}", err=True)
+            raise typer.Exit(EXIT_FAIL) from exc
+        typer.echo(f"preflight {lab}: ok")
+        for check in checks:
+            typer.echo(f"  [ok] {check.describe()}")
+        raise typer.Exit(EXIT_OK)
+
+    try:
+        ctx = context or "agent-lab"
+        chosen = scenario or ["02"]
+        if smoke:
+            chosen, runs = chosen[:1], 1
+        parsed = parse_caps(caps) if caps else None
+        rt = Runtime(context=ctx)
+        fp = asyncio.run(rt.fingerprint(ctx))
+        session_plan = make_plan(
+            context=ctx,
+            fingerprint=fp,
+            scenarios=chosen,
+            caps=parsed,
+            runs=runs,
+            seed=seed,
+            model=rt.model,
+            features=cluster_features(ctx),
+            local=settings().local_endpoint,
+        )
+    except Refused as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from exc
+    typer.echo(f"commit       {commit_of()}")
+    for line in session_plan.lines():
+        typer.echo(line)
+    if plan:
+        typer.echo("plan only: nothing executed")
+        raise typer.Exit(EXIT_OK)
+    try:
+        require_confirmation(session_plan, confirm, yes)
+        verify_cluster(ctx)
+    except Refused as exc:
+        typer.echo(f"refused: {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from exc
+    # The session: preflight, apply, observe, run, dry run, record, clean up, checklist.
+    from evolv.chaos import expected as ground_truth
+    from evolv.eval import wire
+    from evolv.eval.artifacts import runs_dir, write_private
+    from evolv.eval.live import Naming
+    from evolv.eval.live import report as live_report
+    from evolv.eval.promptlog import PromptLog
+    from evolv.eval.session import run_session
+
+    run_id = f"run-{session_plan.seed}"
+    by_id = {str(e["id"]): e for e in ground_truth()}
+    chosen_entries = [by_id[s] for s in session_plan.scenarios if s in by_id]
+    if not chosen_entries:
+        typer.echo(f"no such scenario: {session_plan.scenarios}", err=True)
+        raise typer.Exit(EXIT_ERROR)
+    out = runs_dir()
+    log = PromptLog(out / f"{run_id}.prompts.jsonl")
+    recorded: list = []
+    deps = wire.deps_for(
+        context=ctx,
+        run_id=run_id,
+        caps_usd=session_plan.caps.session_usd,
+        caps=session_plan.caps,
+        log=log,
+        record_path=out / f"{run_id}.records.json",
+        recorded=recorded,
+        scenarios=by_id,
+    )
+    canaries = [c for e in chosen_entries for c in (e.get("canaries") or [])]
+    # The prompt log is the transport's: every request the model client makes is
+    # recorded from the bytes sent, and nothing can be sent around it.
+    from evolv.eval.promptlog import client_for as _client_for
+    from evolv.graph import llm as _llm
+
+    _llm.set_http_client(_client_for(log))
+    result = run_session(
+        deps=deps,
+        scenarios=chosen_entries,
+        naming=Naming(seed=session_plan.seed, attempt=1),
+        run_id=run_id,
+        caps_usd=session_plan.caps.session_usd,
+        canaries=canaries,
+        canary_scan=lambda p, c: [],
+        attempts=session_plan.runs,
+        on_plan=lambda line: typer.echo(line),
+    )
+    if result.aborted and result.aborted.startswith("staging_failed"):
+        typer.echo(f"staging failed: {result.aborted}", err=True)
+    _llm.set_http_client(None)
+    typer.echo(f"artifacts    {out}")
+    for check in result.checks:
+        typer.echo(check.line())
+    typer.echo(live_report(recorded, {s: str(by_id[s].get("cls")) for s in session_plan.scenarios}))
+    write_private(
+        out / f"{run_id}.summary.json",
+        {"plan": session_plan.lines(), "checks": [c.line() for c in result.checks]},
+    )
+    raise typer.Exit(EXIT_OK if result.ok else EXIT_FAIL)
+
+
+@app.command()
+def live_cleanup(
+    context: str = typer.Option("agent-lab", "--context", "-c"),
+    run_id: str = typer.Option(None, "--run-id", help="only this run's namespaces"),
+    list_only: bool = typer.Option(False, "--list", help="show leftovers without deleting"),
+) -> None:
+    """Delete namespaces a live run created, found by label; --list shows them."""
+    from evolv.eval.cleanup import cleanup, leftovers
+
+    if list_only:
+        names = leftovers(context)
+        typer.echo(f"leftovers {len(names)}: {', '.join(names) or '-'}")
+        raise typer.Exit(EXIT_OK)
+    result = cleanup(context, run_id)
+    typer.echo(f"deleted {len(result.deleted)}: {', '.join(result.deleted) or '-'}")
+    if result.failed:
+        typer.echo(f"failed {len(result.failed)}: {', '.join(result.failed)}", err=True)
+        raise typer.Exit(EXIT_FAIL)
+    raise typer.Exit(EXIT_OK)
 
 
 @app.command()
