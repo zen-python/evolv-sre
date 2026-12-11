@@ -86,6 +86,8 @@ class Meter:
             "tool_calls": self.tool_calls,
             "sandbox_runs": self.sandbox_runs,
             "tokens": self.tokens,
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
             "tokens_estimated": self.tokens_estimated,
             "started_at": self.started_at,
             **self.limits,

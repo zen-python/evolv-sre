@@ -134,3 +134,53 @@ def test_a_budget_category_reads_as_what_happened() -> None:
         budget_category("run_usd", 0.088, 0.05) == "budget_exceeded:run_usd spent=0.088 cap=0.050"
     )
     assert budget_category("run_tokens", 900, 500) == "budget_exceeded:run_tokens spent=900 cap=500"
+
+
+# ---- per-call and per-node accounting -------------------------------
+
+
+def test_each_call_is_recorded_with_the_node_that_made_it() -> None:
+    meter = _meter(run_usd=10.0, session_usd=10.0, max_output_tokens=4096)
+    meter.record_call("triage_and_plan", 6_000, 300)
+    meter.record_call("validate_findings", 8_000, 400)
+    meter.record_call("validate_findings", 7_000, 350)
+
+    assert [c["node"] for c in meter.calls] == [
+        "triage_and_plan",
+        "validate_findings",
+        "validate_findings",
+    ]
+    assert meter.by_node["validate_findings"] == {
+        "calls": 2,
+        "prompt_tokens": 15_000,
+        "completion_tokens": 750,
+    }
+    assert meter.by_node["triage_and_plan"]["calls"] == 1
+
+
+def test_a_new_run_starts_with_no_calls() -> None:
+    meter = _meter(run_usd=10.0, session_usd=10.0, max_output_tokens=4096)
+    meter.record_call("x", 1, 1)
+    meter.start_run()
+    assert meter.calls == [] and meter.by_node == {}
+
+
+def test_the_record_carries_the_calls_and_the_breakdown() -> None:
+    """A run record without them cannot show whether the prompts are bloated."""
+    from evolv.eval.harness import RunRecord, run_scenario
+
+    meter = _meter(run_usd=10.0, session_usd=10.0, max_output_tokens=4096)
+
+    def run() -> dict:
+        meter.add(6_000, 300)
+        meter.llm_calls += 1
+        meter.record_call("triage_and_plan", 6_000, 300)
+        return {"rca": {"status": "conclusive", "root_cause": {"cls": "crash_oom"}}, "steps": 3}
+
+    record = run_scenario("02", 1, meter=meter, run=run, cleanup=lambda: None)
+    assert isinstance(record, RunRecord)
+    assert record.calls == [
+        {"node": "triage_and_plan", "prompt_tokens": 6_000, "completion_tokens": 300}
+    ]
+    assert record.by_node["triage_and_plan"]["prompt_tokens"] == 6_000
+    assert record.llm_calls >= 1

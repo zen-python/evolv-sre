@@ -48,6 +48,9 @@ class Runtime:
     # tests and embedders substitute an in-memory saver.
     checkpointer: Any = None
     meter: Meter = field(init=False)
+    # Where the streaming runner is, so a call can be attributed to its node and an
+    # aborted run can still report how far it got.
+    last_progress: dict[str, Any] = field(default_factory=dict, init=False)
 
     def __post_init__(self) -> None:
         s = self.settings
@@ -252,6 +255,14 @@ class Runtime:
         before = self.meter.snapshot()
         self.meter.llm(messages, resp)
         after = self.meter.snapshot()
+        record_call = getattr(self.meter, "record_call", None)
+        if record_call is not None:
+            node = str((getattr(self, "last_progress", None) or {}).get("node") or key or "-")
+            record_call(
+                node,
+                int((after.get("prompt_tokens") or 0) - (before.get("prompt_tokens") or 0)),
+                int((after.get("completion_tokens") or 0) - (before.get("completion_tokens") or 0)),
+            )
         # Only the delta goes into state; the reducer adds it to what is there.
         state["budget"] = {k: after[k] - before[k] for k in ("tokens", "llm_calls")}
         text = resp.content if isinstance(resp.content, str) else str(resp.content)

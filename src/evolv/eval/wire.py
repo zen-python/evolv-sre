@@ -214,7 +214,7 @@ def run_agent(
             await rt.connect(context)
             async with open_checkpointer(rt.settings.checkpoints_db) as saver:
                 graph = build_graph(rt, checkpointer=saver)
-                config = {"configurable": {"thread_id": f"live:{ns}"}}
+                config: Any = {"configurable": {"thread_id": f"live:{ns}"}}
                 # Streamed, not invoked: when a cap aborts a run mid-graph, the record
                 # must still say which node it reached and how much evidence it had.
                 progress: dict = {}

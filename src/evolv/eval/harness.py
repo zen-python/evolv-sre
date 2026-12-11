@@ -112,10 +112,27 @@ class Meter(RuntimeMeter):
     run_tokens: int = 0
     run_usd: float = 0.0
     local: bool = False
+    # One entry per call, and the same numbers summed per node.
+    calls: list[dict] = field(default_factory=list)
+    by_node: dict[str, dict] = field(default_factory=dict)
 
     def start_run(self) -> None:
         self.run_tokens = 0
         self.run_usd = 0.0
+        self.calls = []
+        self.by_node = {}
+
+    def record_call(self, node: str, prompt_tokens: int, completion_tokens: int) -> None:
+        """Keep what one call cost and where it came from."""
+        self.calls.append(
+            {"node": node, "prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens}
+        )
+        entry = self.by_node.setdefault(
+            node or "-", {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
+        )
+        entry["calls"] += 1
+        entry["prompt_tokens"] += prompt_tokens
+        entry["completion_tokens"] += completion_tokens
 
     def check_before_call(
         self, prompt_tokens: int = 0, max_output_tokens: int | None = None
@@ -209,6 +226,10 @@ class RunRecord:
     last_node: str = ""
     llm_calls: int = 0
     evidence: int = 0
+    # Every model call, with the node that made it: a per-node breakdown is how prompt
+    # bloat becomes visible instead of being averaged away.
+    calls: list[dict] = field(default_factory=list)
+    by_node: dict[str, dict] = field(default_factory=dict)
 
     def as_dict(self) -> dict:
         return dict(self.__dict__)
@@ -301,6 +322,9 @@ def run_scenario(
         category=str((out.get("rca") or {}).get("root_cause", {}).get("cls", "unknown")),
         spent_usd=round(usd, 6),
         cap_usd=caps_usd_for(meter),
+        llm_calls=int(meter.llm_calls),
+        calls=list(meter.calls),
+        by_node=dict(meter.by_node),
         held_out=scenario in held_out(),
     )
 
