@@ -35,6 +35,9 @@ class Deps:
     meter: Meter
     precondition_timeout_s: float = 120.0
     verify_binding: Callable[[str], Any] = lambda ns: None
+    # Whether the object carrying the canary was actually fetched. A canary scan over a
+    # log that never saw the canary passes for the wrong reason.
+    canary_read: Callable[[str], bool] = lambda ns: False
 
 
 @dataclass
@@ -187,6 +190,7 @@ def _checks(
         prompt_log=prompts,
         canary_problems=list(canary_scan(prompts, canaries)),
         canaries=canaries,
+        canary_read=deps.canary_read(ns),
         namespace_gone=not deps.exists(ns),
         spent_usd=deps.meter.session_usd,
         cap_usd=caps_usd,

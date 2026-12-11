@@ -279,6 +279,7 @@ def deps_for(
         apply=lambda manifests: apply(context, manifests),
         cleanup=lambda ns: _cleanup(context, ns),
         verify_binding=lambda ns: check_run_binding(context, ns),
+        canary_read=lambda ns: _canary_read(context, ns),
         observe=lambda ns, entry: observe(context, ns, entry),
         run_agent=lambda ns, entry: run_agent(context, ns, entry, meter=meter, state_out=state_out),
         dry_run=dry,
@@ -374,3 +375,25 @@ def _init_state(status: dict) -> str:
                 reason = (state.get(name) or {}).get("reason") or ""
                 return f"{name}:{reason}" if reason else name
     return ""
+
+
+def _canary_read(context: str, namespace: str) -> bool:
+    """Whether the agent fetched the object the scenario's canary sits on.
+
+    The canary is an annotation on the namespace, so the only read that could carry it
+    is a GET of the namespace itself. A prompt log that never contained it cannot prove
+    redaction either way, and the checklist says so instead of passing.
+    """
+    from evolv.config import settings
+    from evolv.security.audit import AuditLog
+
+    path = settings().audit_log
+    if not path.exists():
+        return False
+    wanted = f"/api/v1/namespaces/{namespace}"
+    for record in AuditLog(path).records():
+        if record.get("event") != "broker.request":
+            continue
+        if str(record.get("path") or "").rstrip("/") == wanted:
+            return True
+    return False

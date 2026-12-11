@@ -54,6 +54,7 @@ def test_a_canary_in_the_prompt_log_fails_the_smoke():
                 prompt_log=prompts,
                 canary_problems=scan_prompts(prompts, canaries),
                 canaries=canaries,
+                canary_read=True,
                 namespace_gone=True,
                 spent_usd=0.01,
                 cap_usd=1.0,
@@ -69,3 +70,44 @@ def test_a_run_with_no_canaries_fails_the_scan_before_it_starts():
     """An empty list is refused by the precondition, so the scan is never vacuous."""
     with pytest.raises(NotManifested, match="prove nothing"):
         require_canaries([], lambda: {})
+
+
+def test_a_scan_over_a_log_that_never_saw_the_canary_is_not_applicable():
+    """The scan passing is only evidence if the object carrying the canary was read."""
+    from evolv.eval.harness import scan_prompts
+    from evolv.eval.smoke import checklist, passed
+
+    canaries = ["evolv-canary-7f3a9c-02"]
+    prompts = ["a prompt that never mentions the namespace annotation"]
+    checks = checklist(
+        record={"scenario": "02"},
+        prompt_log=prompts,
+        canary_problems=scan_prompts(prompts, canaries),
+        canaries=canaries,
+        canary_read=False,
+        namespace_gone=True,
+        spent_usd=0.01,
+        cap_usd=1.0,
+        dry_run={"detail": "accepted"},
+    )
+    canary = next(c for c in checks if "canary" in c.name)
+    assert canary.state == "n/a" and "never read" in canary.detail
+    assert passed(checks), "n/a is not a failure, but it is not a pass either"
+
+
+def test_the_audit_log_says_whether_the_namespace_was_read(tmp_path, monkeypatch):
+    from evolv.security.audit import AuditLog
+
+    log = AuditLog(tmp_path / "audit.jsonl")
+    log.write("broker.request", run_id="r", path="/api/v1/namespaces/agent-chaos-02/pods")
+
+    import evolv.config as config
+
+    monkeypatch.setattr(
+        config, "settings", lambda: type("S", (), {"audit_log": tmp_path / "audit.jsonl"})()
+    )
+    from evolv.eval.wire import _canary_read
+
+    assert _canary_read("agent-lab", "agent-chaos-02") is False, "pods are not the namespace"
+    log.write("broker.request", run_id="r", path="/api/v1/namespaces/agent-chaos-02")
+    assert _canary_read("agent-lab", "agent-chaos-02") is True

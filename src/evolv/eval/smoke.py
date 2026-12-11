@@ -39,6 +39,7 @@ def checklist(
     prompt_log: list[str],
     canary_problems: list[str],
     canaries: list[str] | None,
+    canary_read: bool = False,
     namespace_gone: bool,
     spent_usd: float,
     cap_usd: float,
@@ -53,6 +54,13 @@ def checklist(
             "the prompt log carries no canary",
             "n/a",
             "no canary values were loaded, so the scan proves nothing",
+        )
+    elif not canary_read:
+        # The scan is only evidence if the agent fetched the object the canary lives on.
+        canary = Check(
+            "the prompt log carries no canary",
+            "n/a",
+            "canary object never read, so the scan proves nothing",
         )
     else:
         canary = Check(

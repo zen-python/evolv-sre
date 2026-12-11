@@ -12,6 +12,7 @@ def _checks(**kw):
         prompt_log=["a prompt"],
         canary_problems=[],
         canaries=["canary-x"],
+        canary_read=True,
         namespace_gone=True,
         spent_usd=0.01,
         cap_usd=0.05,
