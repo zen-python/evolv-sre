@@ -426,11 +426,18 @@ def live_cleanup(
         names = leftovers(context)
         typer.echo(f"leftovers {len(names)}: {', '.join(names) or '-'}")
         raise typer.Exit(EXIT_OK)
-    result = cleanup(context, run_id)
+    result = cleanup(context, run_id, on_progress=lambda line: typer.echo(line, err=True))
     typer.echo(f"deleted {len(result.deleted)}: {', '.join(result.deleted) or '-'}")
     if result.failed:
         typer.echo(f"failed {len(result.failed)}: {', '.join(result.failed)}", err=True)
         raise typer.Exit(EXIT_FAIL)
+    if result.remaining:
+        typer.echo(
+            f"still Terminating after {result.waited_s:.0f}s: {', '.join(result.remaining)}",
+            err=True,
+        )
+        raise typer.Exit(EXIT_FAIL)
+    typer.echo(f"converged in {result.waited_s:.0f}s: nothing left")
     raise typer.Exit(EXIT_OK)
 
 
