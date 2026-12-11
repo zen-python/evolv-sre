@@ -36,6 +36,12 @@ class Plan:
     local: bool = False
     caps_defaulted: bool = False
 
+    def env_line(self) -> str:
+        """What the run may see of the environment, by name only."""
+        from evolv.eval.env import describe
+
+        return f"{'env':<12} {describe().removeprefix('env: ')}"
+
     def lines(self) -> list[str]:
         return [
             f"context      {self.context}",
@@ -49,6 +55,7 @@ class Plan:
             f"session_tokens={self.caps.session_tokens} session_usd={self.caps.session_usd:.2f}"
             + (" (token caps only: the endpoint is local and free)" if self.local else ""),
             f"worst case   ${self.worst_case_usd:.2f}",
+            self.env_line(),
             "addons       "
             + (
                 ", ".join(f"{k}={'yes' if v else 'no'}" for k, v in sorted(self.features.items()))
