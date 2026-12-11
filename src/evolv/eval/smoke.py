@@ -43,6 +43,9 @@ def checklist(
     spent_usd: float,
     cap_usd: float,
     dry_run: dict | None,
+    overshoot: str = "",
+    run_spent_usd: float | None = None,
+    run_cap_usd: float | None = None,
 ) -> list[Check]:
     """The five plumbing checks, in order, each with its state and what it saw."""
     if not canaries:
@@ -58,6 +61,10 @@ def checklist(
             f"{len(prompt_log)} prompt(s), {len(canaries)} canaries"
             + (f", leaked: {canary_problems[:2]}" if canary_problems else ""),
         )
+    if overshoot:
+        spend = Check("the run did not exceed its own cap", "fail", overshoot)
+    else:
+        spend = Check("the run did not exceed its own cap", "ok", "")
     if dry_run is None:
         dry = Check("the dry run ran or refused with a reason", "fail", "not attempted")
     elif dry_run.get("not_applicable"):
@@ -81,10 +88,24 @@ def checklist(
         ),
         canary,
         Check("cleanup verified: the namespace is gone", _state(namespace_gone)),
+        # Two lines, because one line hid the breach: smoke A compared the run's spend
+        # against the session cap and called it a pass.
         Check(
-            "spend under the cap",
+            "session spend under its cap",
             _state(spent_usd <= cap_usd),
             f"${spent_usd:.4f} of ${cap_usd:.2f}",
+        ),
+        spend,
+        *(
+            [
+                Check(
+                    "run spend under its cap",
+                    _state(run_spent_usd <= run_cap_usd),
+                    f"${run_spent_usd:.4f} of ${run_cap_usd:.2f}",
+                )
+            ]
+            if run_spent_usd is not None and run_cap_usd is not None
+            else []
         ),
         dry,
     ]

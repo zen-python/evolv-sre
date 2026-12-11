@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     max_script_repairs: int = 2
     max_evidence_excerpt: int = 2_000
     max_tool_output_per_turn: int = 24_000
+    # The model must be told how much it may write back, or the completion is
+    # unbounded and no cost cap can be enforced before the call.
+    max_output_tokens: int = 4096
     checkpoint_retention_days: int = 30
     sandbox_wall_clock_s: int = 15
     sandbox_memory_mb: int = 256

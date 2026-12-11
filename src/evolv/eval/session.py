@@ -180,6 +180,9 @@ def _checks(
         spent_usd=deps.meter.session_usd,
         cap_usd=caps_usd,
         dry_run=deps.dry_run(entry),
+        overshoot=deps.meter.overshoot(),
+        run_spent_usd=deps.meter.run_usd,
+        run_cap_usd=deps.meter.caps.run_usd,
     )
 
 

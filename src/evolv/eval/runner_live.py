@@ -59,7 +59,11 @@ class Plan:
 
 
 def worst_case(caps: Caps, runs: int) -> float:
-    """The most a session could spend: every run hits its own cap, within the session's."""
+    """The most a session can spend, from the same bound the pre-call check enforces.
+
+    Each run is refused before a call its own cap could not pay for, so a run cannot
+    exceed `run_usd`; the session cannot exceed the smaller of the sum and its own cap.
+    """
     per_run = min(caps.run_usd * runs, caps.session_usd)
     return round(per_run, 4)
 

@@ -30,6 +30,7 @@ def chat_model() -> Any:
         base_url=s.base_url,
         api_key=key or "not-needed-for-local",
         temperature=s.temperature,
+        max_tokens=s.max_output_tokens,
         max_retries=4,
         timeout=120,
         # A live run injects a recording transport here, so the prompt log is written

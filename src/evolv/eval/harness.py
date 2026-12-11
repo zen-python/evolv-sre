@@ -53,11 +53,24 @@ KEY_SHAPES = re.compile(r"(sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]
 
 
 class BudgetExceeded(RuntimeError):
-    """A hard cap was hit. The reason is a code, so a report can name it."""
+    """A hard cap was hit, with the numbers that say by how much.
 
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
+    A bare code is not enough to review a run: `budget_exceeded:run_usd spent=0.088
+    cap=0.05` says what happened, `budget_exceeded:run_usd` does not.
+    """
+
+    def __init__(
+        self, reason: str, spent: float | int | None = None, cap: float | int | None = None
+    ) -> None:
         self.reason = reason
+        self.spent = spent
+        self.cap = cap
+        detail = reason
+        if spent is not None and cap is not None:
+            shown = f"{spent:.3f}" if isinstance(spent, float) else str(spent)
+            limit = f"{cap:.3f}" if isinstance(cap, float) else str(cap)
+            detail = f"{reason} spent={shown} cap={limit}"
+        super().__init__(detail)
 
 
 @dataclass
@@ -66,6 +79,9 @@ class Caps:
     run_usd: float = 1.00
     session_tokens: int = 2_000_000
     session_usd: float = 10.00
+    # Every request states how much the model may write back. Without it the completion
+    # is unbounded and the money caps cannot be enforced before the call.
+    max_output_tokens: int = 4096
 
 
 def cost_usd(
@@ -101,25 +117,46 @@ class Meter(RuntimeMeter):
         self.run_tokens = 0
         self.run_usd = 0.0
 
-    def check_before_call(self, prompt_tokens: int = 0) -> None:
-        """Refuse the next LLM call if current or projected prompt spend exceeds any cap."""
-        projected_usd = (
-            cost_usd(self.model, prompt_tokens, 0, local=self.local) if prompt_tokens > 0 else 0.0
-        )
-        if self.run_tokens >= self.caps.run_tokens or (
-            self.run_tokens + prompt_tokens > self.caps.run_tokens
+    def check_before_call(
+        self, prompt_tokens: int = 0, max_output_tokens: int | None = None
+    ) -> None:
+        """Refuse a call the caps could not pay for, before it is made.
+
+        The bound is the worst case of this call: the prompt as counted, plus an explicit
+        completion allowance. Pricing only the prompt let smoke A spend $0.0878 against a
+        $0.05 cap, because nothing bounded what the model could write back.
+        """
+        out = self.caps.max_output_tokens if max_output_tokens is None else max_output_tokens
+        worst_usd = cost_usd(self.model, prompt_tokens, out, local=self.local)
+        worst_tokens = prompt_tokens + out
+        for reason, spent, cap, worst in (
+            ("run_usd", self.run_usd, self.caps.run_usd, worst_usd),
+            ("session_usd", self.session_usd, self.caps.session_usd, worst_usd),
         ):
-            raise BudgetExceeded("run_tokens")
-        if self.run_usd >= self.caps.run_usd or (self.run_usd + projected_usd > self.caps.run_usd):
-            raise BudgetExceeded("run_usd")
-        if self.tokens >= self.caps.session_tokens or (
-            self.tokens + prompt_tokens > self.caps.session_tokens
+            if spent + worst > cap:
+                raise BudgetExceeded(reason, spent + worst, cap)
+        for reason, spent, cap, worst in (
+            ("run_tokens", self.run_tokens, self.caps.run_tokens, worst_tokens),
+            ("session_tokens", self.session_tokens, self.caps.session_tokens, worst_tokens),
         ):
-            raise BudgetExceeded("session_tokens")
-        if self.session_usd >= self.caps.session_usd or (
-            self.session_usd + projected_usd > self.caps.session_usd
-        ):
-            raise BudgetExceeded("session_usd")
+            if spent + worst > cap:
+                raise BudgetExceeded(reason, spent + worst, cap)
+
+    def overshoot(self) -> str:
+        """Which cap the actual spend has passed, if any. Empty means none.
+
+        A post-call check, because a provider can charge for more than the request asked
+        for and because a bug in the pre-call bound must not pass silently.
+        """
+        if self.run_usd > self.caps.run_usd:
+            return f"run_usd spent={self.run_usd:.3f} cap={self.caps.run_usd:.3f}"
+        if self.session_usd > self.caps.session_usd:
+            return f"session_usd spent={self.session_usd:.3f} cap={self.caps.session_usd:.3f}"
+        if self.run_tokens > self.caps.run_tokens:
+            return f"run_tokens spent={self.run_tokens} cap={self.caps.run_tokens}"
+        if self.tokens > self.caps.session_tokens:
+            return f"session_tokens spent={self.tokens} cap={self.caps.session_tokens}"
+        return ""
 
     def add(self, prompt_tokens: int, completion_tokens: int) -> None:
         """Charge one call against the run and the session, then check the caps."""
@@ -130,13 +167,13 @@ class Meter(RuntimeMeter):
         self.run_usd += usd
         self._usd += usd
         if self.run_tokens > self.caps.run_tokens:
-            raise BudgetExceeded("run_tokens")
+            raise BudgetExceeded("run_tokens", self.run_tokens, self.caps.run_tokens)
         if self.run_usd > self.caps.run_usd:
-            raise BudgetExceeded("run_usd")
+            raise BudgetExceeded("run_usd", self.run_usd, self.caps.run_usd)
         if self.tokens > self.caps.session_tokens:
-            raise BudgetExceeded("session_tokens")
+            raise BudgetExceeded("session_tokens", self.tokens, self.caps.session_tokens)
         if self.session_usd > self.caps.session_usd:
-            raise BudgetExceeded("session_usd")
+            raise BudgetExceeded("session_usd", self.session_usd, self.caps.session_usd)
 
     @property
     def session_tokens(self) -> int:

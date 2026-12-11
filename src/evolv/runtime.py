@@ -244,7 +244,10 @@ class Runtime:
         check_before = getattr(self.meter, "check_before_call", None)
         if check_before is not None:
             est_prompt_tokens = sum(len(str(getattr(m, "content", m))) for m in messages) // 4
-            check_before(est_prompt_tokens)
+            # The same allowance the request carries, so the bound is the real worst case.
+            from evolv.config import settings as _settings
+
+            check_before(est_prompt_tokens, _settings().max_output_tokens)
         resp = await self._llm.ainvoke(messages)
         before = self.meter.snapshot()
         self.meter.llm(messages, resp)
