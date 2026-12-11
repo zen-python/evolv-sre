@@ -214,16 +214,35 @@ def run_agent(
             await rt.connect(context)
             async with open_checkpointer(rt.settings.checkpoints_db) as saver:
                 graph = build_graph(rt, checkpointer=saver)
-                out = await graph.ainvoke(
+                config = {"configurable": {"thread_id": f"live:{ns}"}}
+                # Streamed, not invoked: when a cap aborts a run mid-graph, the record
+                # must still say which node it reached and how much evidence it had.
+                progress: dict = {}
+                rt.last_progress = progress
+                out: dict = {}
+                async for chunk in graph.astream(
                     {
                         "context": context,
                         "namespace": ns,
                         "target": entry.get("target", ""),
                         "symptom": entry.get("symptom", ""),
                     },
-                    {"configurable": {"thread_id": f"live:{ns}"}},
+                    config,
+                    stream_mode="updates",
                     durability="sync",
-                )
+                ):
+                    for node, update in chunk.items():
+                        if node.startswith("__"):
+                            continue
+                        progress["node"] = node
+                        if isinstance(update, dict):
+                            if update.get("steps"):
+                                progress["steps"] = update["steps"]
+                            if update.get("evidence"):
+                                progress["evidence"] = len(update["evidence"])
+                        out.update(update if isinstance(update, dict) else {})
+                final = await graph.aget_state(config)
+                out = {**(final.values or {}), **out}
                 if state_out is not None:
                     state_out.clear()
                     state_out.update(out)

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from evolv.eval.cleanup import namespace_manifest
-from evolv.eval.harness import Meter, RunRecord, run_scenario
+from evolv.eval.harness import BudgetExceeded, Meter, RunRecord, run_scenario
 from evolv.eval.live import Naming
 from evolv.eval.precondition import require_canaries
 from evolv.eval.smoke import Check, checklist, passed
@@ -128,13 +128,24 @@ def run_session(
                     if on_plan is not None:
                         on_plan(f"{sid} attempt {attempt}: failed (not_manifested)")
                     continue
-                record = run_scenario(
-                    sid,
-                    attempt,
-                    meter=deps.meter,
-                    run=lambda ns=ns, e=entry: deps.run_agent(ns, e),
-                    cleanup=lambda ns=ns: deps.cleanup(ns),
-                )
+                try:
+                    record = run_scenario(
+                        sid,
+                        attempt,
+                        meter=deps.meter,
+                        run=lambda ns=ns, e=entry: deps.run_agent(ns, e),
+                        cleanup=lambda ns=ns: deps.cleanup(ns),
+                    )
+                except BudgetExceeded as exc:
+                    # An aborted run still reports what it reached and what it spent.
+                    record = _aborted(sid, attempt, deps, exc)
+                    deps.record(record)
+                    result.records.append(record)
+                    result.aborted = record.category
+                    result.checks = _checks(
+                        deps, record, observed, entry, ns, caps_usd, canaries, canary_scan
+                    )
+                    return result
             finally:
                 deps.cleanup(ns)  # idempotent: the second call finds nothing
             deps.record(record)
@@ -205,3 +216,29 @@ def _stage(entry: dict, ns: str, run_id: str) -> list[dict]:
             # A file holds several scenarios: stage only this one.
             return stage(path, namespace=ns, run_id=run_id, only=str(entry["id"]))
     raise RuntimeError(f"no scenario file declares namespace {wanted!r}")
+
+
+def _aborted(sid: str, attempt: int, deps: Any, exc: Any) -> RunRecord:
+    """A run the caps stopped, with the numbers and the progress it had reached."""
+    from evolv.eval.harness import budget_category
+
+    last = getattr(deps, "last_progress", None) or {}
+    return RunRecord(
+        scenario=sid,
+        attempt=attempt,
+        model=deps.meter.model,
+        tokens=deps.meter.run_tokens,
+        usd=round(deps.meter.run_usd, 6),
+        steps=int(last.get("steps") or 0),
+        status="aborted",
+        category=budget_category(
+            exc.reason,
+            exc.spent if exc.spent is not None else 0.0,
+            exc.cap if exc.cap is not None else 0.0,
+        ),
+        spent_usd=round(deps.meter.run_usd, 6),
+        cap_usd=deps.meter.caps.run_usd,
+        last_node=str(last.get("node") or ""),
+        llm_calls=int(deps.meter.llm_calls),
+        evidence=int(last.get("evidence") or 0),
+    )

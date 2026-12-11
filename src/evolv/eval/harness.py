@@ -201,6 +201,14 @@ class RunRecord:
     status: str
     category: str
     held_out: bool = False
+    # What the run spent and what it was allowed, kept as numbers so a report does not
+    # have to parse the category string to find out how far over it went.
+    spent_usd: float = 0.0
+    cap_usd: float | None = None
+    # An aborted run still says how far it got: a record of nothing is not a record.
+    last_node: str = ""
+    llm_calls: int = 0
+    evidence: int = 0
 
     def as_dict(self) -> dict:
         return dict(self.__dict__)
@@ -291,6 +299,8 @@ def run_scenario(
         steps=int(out.get("steps", 0) or 0),
         status=str((out.get("rca") or {}).get("status", "unknown")),
         category=str((out.get("rca") or {}).get("root_cause", {}).get("cls", "unknown")),
+        spent_usd=round(usd, 6),
+        cap_usd=caps_usd_for(meter),
         held_out=scenario in held_out(),
     )
 
@@ -328,3 +338,17 @@ def save_records(path: Path, records: list[RunRecord]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps([r.as_dict() for r in records], indent=2) + "\n")
     return path
+
+
+def caps_usd_for(meter: Meter) -> float | None:
+    """The money cap that applied to the run that just finished, if one did."""
+    if meter.local:
+        return None
+    return meter.caps.run_usd
+
+
+def budget_category(reason: str, spent: float | int, cap: float | int) -> str:
+    """`budget_exceeded:run_usd spent=0.088 cap=0.050`, which a reader can act on."""
+    shown = f"{spent:.3f}" if isinstance(spent, float) else str(spent)
+    limit = f"{cap:.3f}" if isinstance(cap, float) else str(cap)
+    return f"budget_exceeded:{reason} spent={shown} cap={limit}"

@@ -96,3 +96,41 @@ def test_no_overshoot_when_the_call_fits() -> None:
     meter = _meter(run_usd=0.50, session_usd=1.0, max_output_tokens=4096)
     meter.add(8_000, 4_000)
     assert meter.overshoot() == ""
+
+
+def test_an_aborted_run_keeps_what_it_reached() -> None:
+    """Smoke A reported `median steps 0` after two model calls: the progress was lost."""
+    from evolv.eval.session import _aborted
+
+    class _Meter(Meter):
+        pass
+
+    meter = _Meter(
+        caps=Caps(run_usd=0.05, session_usd=1.0, max_output_tokens=4096), model="gpt-6-luna"
+    )
+    meter.add(4_000, 1_000)
+    meter.llm_calls = 2
+
+    class _Deps:
+        pass
+
+    deps = _Deps()
+    deps.meter = meter
+    deps.last_progress = {"node": "validate_findings", "steps": 7, "evidence": 4}
+
+    exc = BudgetExceeded("run_usd", 0.088, 0.05)
+    record = _aborted("02", 1, deps, exc)
+    assert record.status == "aborted"
+    assert record.steps == 7 and record.llm_calls == 2 and record.evidence == 4
+    assert record.last_node == "validate_findings"
+    assert record.category == "budget_exceeded:run_usd spent=0.088 cap=0.050"
+    assert record.spent_usd > 0 and record.cap_usd == 0.05
+
+
+def test_a_budget_category_reads_as_what_happened() -> None:
+    from evolv.eval.harness import budget_category
+
+    assert (
+        budget_category("run_usd", 0.088, 0.05) == "budget_exceeded:run_usd spent=0.088 cap=0.050"
+    )
+    assert budget_category("run_tokens", 900, 500) == "budget_exceeded:run_tokens spent=900 cap=500"
