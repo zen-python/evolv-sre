@@ -250,7 +250,15 @@ def run_agent(
         finally:
             await rt.close()
 
-    return asyncio.run(go())
+    from evolv.eval.harness import LLMUnreachable, llm_failure
+
+    try:
+        return asyncio.run(go())
+    except Exception as exc:  # translated, not swallowed: the caller records it
+        detail = llm_failure(exc)
+        if detail is not None:
+            raise LLMUnreachable(detail) from None
+        raise
 
 
 def deps_for(

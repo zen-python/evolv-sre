@@ -12,7 +12,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from evolv.eval.cleanup import namespace_manifest
-from evolv.eval.harness import BudgetExceeded, Meter, RunRecord, run_scenario
+from evolv.eval.harness import (
+    BudgetExceeded,
+    LLMUnreachable,
+    Meter,
+    RunRecord,
+    run_scenario,
+)
 from evolv.eval.live import Naming
 from evolv.eval.precondition import require_canaries
 from evolv.eval.smoke import Check, checklist, passed
@@ -139,6 +145,31 @@ def run_session(
                         run=lambda ns=ns, e=entry: deps.run_agent(ns, e),
                         cleanup=lambda ns=ns: deps.cleanup(ns),
                     )
+                except LLMUnreachable as exc:
+                    # A recorded outcome: one line, no traceback, cleanup already done.
+                    progress = getattr(deps, "last_progress", None) or {}
+                    record = RunRecord(
+                        scenario=sid,
+                        attempt=attempt,
+                        model=deps.meter.model,
+                        tokens=deps.meter.run_tokens,
+                        usd=round(deps.meter.run_usd, 6),
+                        steps=int(progress.get("steps") or 0),
+                        status="failed",
+                        category="llm_unreachable",
+                        spent_usd=round(deps.meter.run_usd, 6),
+                        cap_usd=deps.meter.caps.run_usd,
+                        last_node=str(progress.get("node") or ""),
+                        llm_calls=int(deps.meter.llm_calls),
+                        error=exc.detail,
+                    )
+                    deps.record(record)
+                    result.records.append(record)
+                    result.aborted = "llm_unreachable"
+                    result.checks = _checks(
+                        deps, record, observed, entry, ns, caps_usd, canaries, canary_scan
+                    )
+                    return result
                 except BudgetExceeded as exc:
                     # An aborted run still reports what it reached and what it spent.
                     record = _aborted(sid, attempt, deps, exc)

@@ -52,6 +52,18 @@ MIN_RUNS = 5
 KEY_SHAPES = re.compile(r"(sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})")
 
 
+class LLMUnreachable(RuntimeError):
+    """The model endpoint did not answer, or answered with a server error.
+
+    A run that cannot reach the model is an outcome to record, not a traceback to read:
+    smoke A ended in two nested httpx tracebacks after the cluster work was already done.
+    """
+
+    def __init__(self, detail: str) -> None:
+        self.detail = detail
+        super().__init__(detail)
+
+
 class BudgetExceeded(RuntimeError):
     """A hard cap was hit, with the numbers that say by how much.
 
@@ -230,6 +242,7 @@ class RunRecord:
     # bloat becomes visible instead of being averaged away.
     calls: list[dict] = field(default_factory=list)
     by_node: dict[str, dict] = field(default_factory=dict)
+    error: str = ""
 
     def as_dict(self) -> dict:
         return dict(self.__dict__)
@@ -376,3 +389,28 @@ def budget_category(reason: str, spent: float | int, cap: float | int) -> str:
     shown = f"{spent:.3f}" if isinstance(spent, float) else str(spent)
     limit = f"{cap:.3f}" if isinstance(cap, float) else str(cap)
     return f"budget_exceeded:{reason} spent={shown} cap={limit}"
+
+
+def llm_failure(exc: BaseException) -> str | None:
+    """One line for a model call that could not complete, or None if it is not that.
+
+    Connection failures, timeouts and 5xx answers are all "the model is not answering":
+    one category, one sentence, because the difference is in the message, not the action.
+    """
+    import httpx
+
+    if isinstance(exc, LLMUnreachable):
+        return exc.detail
+    if isinstance(exc, httpx.HTTPError | TimeoutError | ConnectionError):
+        return f"{exc.__class__.__name__}: {exc}"[:300]
+    status = getattr(exc, "status_code", None)
+    if isinstance(status, int) and status >= 500:
+        return f"the endpoint answered HTTP {status}"[:300]
+    # openai raises its own classes; they carry the httpx error underneath.
+    name = exc.__class__.__name__
+    if name in ("APIConnectionError", "APITimeoutError", "InternalServerError"):
+        return f"{name}: {exc}"[:300]
+    cause = exc.__cause__
+    if cause is not None and name not in ("HTTPStatusError",):
+        return llm_failure(cause)
+    return None
