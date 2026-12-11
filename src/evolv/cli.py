@@ -274,6 +274,7 @@ def live(
     from evolv.config import settings
     from evolv.eval.artifacts import tighten
     from evolv.eval.live import commit_of, verify_cluster
+    from evolv.eval.llm_probe import probe as probe_llm
     from evolv.eval.preflight import (
         IdentityTooBroad,
         check_identity,
@@ -284,6 +285,16 @@ def live(
     from evolv.eval.runner_live import confirm as require_confirmation
     from evolv.runtime import Runtime
 
+    # Before anything is staged or spent: does the model endpoint answer at all?
+    endpoint = probe_llm(settings().base_url)
+    typer.echo(endpoint.line())
+    if not endpoint.reachable:
+        typer.echo(
+            "refused: the model endpoint is not reachable; nothing was staged. "
+            "Check EVOLV_BASE_URL, the proxy, and that the server is running.",
+            err=True,
+        )
+        raise typer.Exit(EXIT_FAIL)
     if preflight:
         lab = context or "agent-lab"
         try:
