@@ -151,11 +151,22 @@ def test_a_run_prints_the_checklist_and_the_report(monkeypatch, tmp_path):
     from typer.testing import CliRunner
 
     import evolv.cli as cli
+    import evolv.eval.llm_probe as probe_mod
     import evolv.eval.session as session_mod
     import evolv.eval.wire as wire_mod
     import evolv.runtime as runtime_mod
     from evolv.eval.harness import RunRecord
     from evolv.eval.smoke import Check
+
+    # The endpoint is checked before anything is staged; this test is about the session.
+    monkeypatch.setattr(
+        probe_mod,
+        "probe",
+        lambda url, **kw: probe_mod.Probe(
+            probe_mod.Endpoint("api.example.test", 443, "https", "unset"), True, "ok", 401
+        ),
+    )
+    monkeypatch.setattr(cli, "probe_llm", probe_mod.probe, raising=False)
 
     class _RT:
         model = "gpt-6-luna"
@@ -182,7 +193,11 @@ def test_a_run_prints_the_checklist_and_the_report(monkeypatch, tmp_path):
 
     monkeypatch.setattr(runtime_mod, "Runtime", _RT)
     monkeypatch.setattr(session_mod, "run_session", fake_session)
-    monkeypatch.setattr(wire_mod, "deps_for", lambda **kw: object())
+    from evolv.eval.harness import Caps, Meter
+
+    # The client charges each request, so the fake deps carries a meter.
+    fake = type("D", (), {"meter": Meter(caps=Caps(), model="gpt-6-luna")})()
+    monkeypatch.setattr(wire_mod, "deps_for", lambda **kw: fake)
     monkeypatch.setattr(cli, "verify_cluster", lambda c: c, raising=False)
     import evolv.eval.live as live_mod
 
@@ -231,7 +246,11 @@ def test_the_cli_asks_for_the_context_name_and_refuses_a_wrong_one(monkeypatch, 
 
     ran: list[str] = []
     monkeypatch.setattr(runtime_mod, "Runtime", _RT)
-    monkeypatch.setattr(wire_mod, "deps_for", lambda **kw: object())
+    from evolv.eval.harness import Caps, Meter
+
+    # The client charges each request, so the fake deps carries a meter.
+    fake = type("D", (), {"meter": Meter(caps=Caps(), model="gpt-6-luna")})()
+    monkeypatch.setattr(wire_mod, "deps_for", lambda **kw: fake)
     monkeypatch.setattr(session_mod, "run_session", lambda **kw: ran.append("ran") or None)
     import evolv.eval.live as live_mod
 

@@ -46,14 +46,29 @@ class PromptLog:
 
 
 class RecordingTransport(httpx.AsyncBaseTransport):
-    """Passes every request to `inner`, recording its body on the way through."""
+    """Passes every request to `inner`, recording its body and charging the meter.
 
-    def __init__(self, inner: httpx.AsyncBaseTransport | None, log: PromptLog) -> None:
+    A retry is a separate request that costs input tokens again, so the cap is checked
+    here, once per request, rather than once per logical call: a call that retries four
+    times is four requests and must be bounded and counted as four.
+    """
+
+    def __init__(
+        self, inner: httpx.AsyncBaseTransport | None, log: PromptLog, meter: Any = None
+    ) -> None:
         self.inner = inner or httpx.AsyncHTTPTransport()
         self.log = log
+        self.meter = meter
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         body = request.read()
+        if self.meter is not None:
+            self.meter.note_request()
+            check = getattr(self.meter, "check_before_call", None)
+            if check is not None:
+                # The body is the whole request; four characters per token is the same
+                # estimate the runtime uses, so the two agree.
+                check(len(body) // 4)
         self.log.record(body)
         return await self.inner.handle_async_request(request)
 
@@ -61,6 +76,6 @@ class RecordingTransport(httpx.AsyncBaseTransport):
         await self.inner.aclose()
 
 
-def client_for(log: PromptLog, inner: Any = None) -> httpx.AsyncClient:
-    """An httpx client whose every request is logged, for a model client to use."""
-    return httpx.AsyncClient(transport=RecordingTransport(inner, log), timeout=120.0)
+def client_for(log: PromptLog, inner: Any = None, meter: Any = None) -> httpx.AsyncClient:
+    """An httpx client whose every request is logged and charged, for a model client."""
+    return httpx.AsyncClient(transport=RecordingTransport(inner, log, meter), timeout=120.0)

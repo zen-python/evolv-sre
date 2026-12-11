@@ -127,12 +127,23 @@ class Meter(RuntimeMeter):
     # One entry per call, and the same numbers summed per node.
     calls: list[dict] = field(default_factory=list)
     by_node: dict[str, dict] = field(default_factory=dict)
+    # Every HTTP request, including retries: a retry costs input tokens and must not be
+    # invisible to the caps or to the record.
+    requests: int = 0
+
+    @property
+    def retries(self) -> int:
+        return max(0, self.requests - self.llm_calls)
+
+    def note_request(self) -> None:
+        self.requests += 1
 
     def start_run(self) -> None:
         self.run_tokens = 0
         self.run_usd = 0.0
         self.calls = []
         self.by_node = {}
+        self.requests = 0
 
     def record_call(self, node: str, prompt_tokens: int, completion_tokens: int) -> None:
         """Keep what one call cost and where it came from."""
@@ -243,6 +254,8 @@ class RunRecord:
     calls: list[dict] = field(default_factory=list)
     by_node: dict[str, dict] = field(default_factory=dict)
     error: str = ""
+    requests: int = 0
+    retries: int = 0
 
     def as_dict(self) -> dict:
         return dict(self.__dict__)
@@ -338,6 +351,8 @@ def run_scenario(
         llm_calls=int(meter.llm_calls),
         calls=list(meter.calls),
         by_node=dict(meter.by_node),
+        requests=int(meter.requests),
+        retries=int(meter.retries),
         held_out=scenario in held_out(),
     )
 

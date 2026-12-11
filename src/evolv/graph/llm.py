@@ -31,7 +31,7 @@ def chat_model() -> Any:
         api_key=key or "not-needed-for-local",
         temperature=s.temperature,
         max_tokens=s.max_output_tokens,
-        max_retries=4,
+        max_retries=s.max_retries,
         timeout=120,
         # A live run injects a recording transport here, so the prompt log is written
         # from the bytes actually sent rather than from what the agent believes it sent.

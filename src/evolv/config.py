@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     # The model must be told how much it may write back, or the completion is
     # unbounded and no cost cap can be enforced before the call.
     max_output_tokens: int = 4096
+    # How many times the client retries a failed call. Each retry is a real request
+    # that costs real input tokens, so the number is explicit and the transport
+    # checks the cap before every one of them.
+    max_retries: int = 4
     checkpoint_retention_days: int = 30
     sandbox_wall_clock_s: int = 15
     sandbox_memory_mb: int = 256

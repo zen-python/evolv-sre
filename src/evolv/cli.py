@@ -387,7 +387,7 @@ def live(
     from evolv.eval.promptlog import client_for as _client_for
     from evolv.graph import llm as _llm
 
-    _llm.set_http_client(_client_for(log))
+    _llm.set_http_client(_client_for(log, meter=deps.meter))
     result = run_session(
         deps=deps,
         scenarios=chosen_entries,
