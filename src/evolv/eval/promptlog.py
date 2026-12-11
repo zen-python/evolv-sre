@@ -9,6 +9,7 @@ it records the request body as it was sent.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -24,10 +25,19 @@ class PromptLog:
         self.prompts: list[str] = []
 
     def record(self, body: bytes) -> None:
+        """Append one request body, in a file only its owner can read.
+
+        This is written from an HTTP transport, where a plain `open()` inherits the umask
+        and left the most cluster-dense artifact in the run world-readable (0644) while
+        every other artifact was 0600.
+        """
         text = body.decode("utf-8", "replace")
         self.prompts.append(text)
-        with self.path.open("a") as fh:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a") as fh:
             fh.write(json.dumps({"body": text}) + "\n")
+        os.chmod(self.path, 0o600)
 
     def read(self) -> list[str]:
         if not self.path.exists():

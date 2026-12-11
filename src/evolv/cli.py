@@ -272,6 +272,7 @@ def live(
 ) -> None:
     """Plan or run a live validation session against the lab. Never touches another cluster."""
     from evolv.config import settings
+    from evolv.eval.artifacts import tighten
     from evolv.eval.live import commit_of, verify_cluster
     from evolv.eval.preflight import (
         IdentityTooBroad,
@@ -305,6 +306,9 @@ def live(
         raise typer.Exit(EXIT_OK)
 
     try:
+        # A previous release wrote prompt logs world-readable: tighten them before this
+        # session adds more.
+        tighten()
         ctx = context or "agent-lab"
         chosen = scenario or ["02"]
         if smoke:

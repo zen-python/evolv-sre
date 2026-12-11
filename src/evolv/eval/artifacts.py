@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 
 RETENTION_DAYS = 14
+ARTIFACT_SUFFIXES = (".prompts.jsonl", ".records.json", ".summary.json")
 
 
 def runs_dir(home: Path | None = None) -> Path:
@@ -43,3 +44,22 @@ def provider_model(response: object, configured: str = "") -> str:
         if value:
             return str(value)
     return configured or "unknown"
+
+
+def tighten(directory: Path | None = None) -> list[Path]:
+    """Make every existing artifact owner-only, and say which were changed.
+
+    Earlier releases wrote prompt logs through a plain `open()`, so they inherited the
+    umask and landed 0644 while the records beside them were 0600. The directory was
+    0700, which limited the exposure, but the fix has to reach the files already on disk.
+    """
+    base = directory or runs_dir()
+    changed: list[Path] = []
+    base.chmod(0o700)
+    for path in sorted(base.iterdir()):
+        if not path.is_file() or not path.name.endswith(ARTIFACT_SUFFIXES):
+            continue
+        if path.stat().st_mode & 0o077:
+            path.chmod(0o600)
+            changed.append(path)
+    return changed

@@ -43,3 +43,39 @@ def test_a_response_without_a_model_falls_back_to_the_configured_name():
 
     assert provider_model(_Resp(), configured="gpt-6-luna") == "gpt-6-luna"
     assert provider_model(object(), configured="") == "unknown"
+
+
+# ---- every artifact is owner-only, including the one a transport writes ----
+
+
+def test_the_prompt_log_is_created_owner_only(tmp_path):
+    """It is written from an HTTP transport, where `open()` inherits the umask."""
+    from evolv.eval.promptlog import PromptLog
+
+    path = tmp_path / "run.prompts.jsonl"
+    PromptLog(path).record(b'{"a": 1}')
+    assert path.stat().st_mode & 0o077 == 0, oct(path.stat().st_mode)
+
+
+def test_a_prompt_log_that_already_exists_is_tightened(tmp_path):
+    from evolv.eval.promptlog import PromptLog
+
+    path = tmp_path / "run.prompts.jsonl"
+    path.write_text("")
+    path.chmod(0o644)
+    PromptLog(path).record(b'{"a": 2}')
+    assert path.stat().st_mode & 0o077 == 0
+
+
+def test_tighten_fixes_artifacts_an_older_run_left_loose(tmp_path):
+    from evolv.eval.artifacts import tighten
+
+    loose = tmp_path / "a.prompts.jsonl"
+    loose.write_text("{}")
+    loose.chmod(0o644)
+    tight = tmp_path / "b.records.json"
+    tight.write_text("{}")
+    tight.chmod(0o600)
+    assert [p.name for p in tighten(tmp_path)] == ["a.prompts.jsonl"]
+    assert loose.stat().st_mode & 0o077 == 0
+    assert tmp_path.stat().st_mode & 0o077 == 0, "the directory too"
