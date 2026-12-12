@@ -211,3 +211,21 @@ def test_an_unknown_hosted_model_still_prices_at_the_fallback_rate():
     from evolv.eval.harness import cost_usd
 
     assert cost_usd("some-new-model", 1_000_000, 0) > 0
+
+
+def test_a_successful_record_says_where_the_run_went():
+    """The same progress the abort path reports, on the path that succeeds."""
+    meter = Meter(caps=Caps(run_usd=1.0, session_usd=1.0), model="gpt-6-luna")
+
+    def run() -> dict:
+        meter.add(1_000, 100)
+        meter.record_call("validate_findings", 1_000, 100)
+        return {"rca": {"status": "conclusive", "root_cause": {"cls": "crash_oom"}}, "steps": 4}
+
+    progress = {"node": "validate_findings", "steps": 4, "evidence": 3}
+    rec = run_scenario("02", 1, meter=meter, run=run, cleanup=lambda: None, progress=progress)
+    assert rec.status == "conclusive"
+    assert rec.last_node == "validate_findings"
+    assert rec.evidence == 3
+    assert rec.steps == 4
+    assert rec.calls[0]["node"] == "validate_findings", "the record matches what streamed"

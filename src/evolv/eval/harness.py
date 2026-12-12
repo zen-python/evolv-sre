@@ -384,6 +384,10 @@ def run_scenario(
         requests=int(meter.requests),
         retries=int(meter.retries),
         output_truncated=bool(getattr(meter, "output_truncated", False)),
+        # The same fields an aborted run reports: a successful record that says nothing
+        # about where it went is as useless as one that says nothing about what it spent.
+        last_node=str((progress or {}).get("node") or ""),
+        evidence=int((progress or {}).get("evidence") or 0),
         held_out=scenario in held_out(),
     )
 
