@@ -147,6 +147,7 @@ def run_session(
                         meter=deps.meter,
                         run=lambda ns=ns, e=entry: deps.run_agent(ns, e),
                         cleanup=lambda ns=ns: deps.cleanup(ns),
+                        progress=deps.progress,
                     )
                 except LLMUnreachable as exc:
                     # A recorded outcome: one line, no traceback, cleanup already done.

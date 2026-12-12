@@ -324,6 +324,7 @@ def run_scenario(
     meter: Meter,
     run: Callable[[], dict],
     cleanup: Callable[[], None],
+    progress: dict | None = None,
 ) -> RunRecord:
     """One scenario attempt: metered, cleaned up, and never allowed to overrun a cap."""
     meter.start_run()
@@ -341,15 +342,29 @@ def run_scenario(
     tokens = meter.session_tokens - before_tokens
     usd = meter.session_usd - before_usd
     if aborted:
+        # An aborted run reports the same facts a completed one does: what it spent, what
+        # it was allowed, where it got to and what each call cost. A record of zeros is
+        # not a record — it made smoke A look like a run that did nothing.
+        progress = progress or {}
         return RunRecord(
             scenario=scenario,
             attempt=attempt,
             model=meter.model,
             tokens=tokens,
             usd=round(usd, 6),
-            steps=int(out.get("steps", 0) or 0),
+            steps=int(progress.get("steps") or out.get("steps", 0) or 0),
             status="aborted",
-            category=f"budget_exceeded:{aborted}",
+            category=budget_category(aborted, meter.run_usd, meter.caps.run_usd),
+            spent_usd=round(meter.run_usd, 6),
+            cap_usd=caps_usd_for(meter),
+            last_node=str(progress.get("node") or ""),
+            llm_calls=int(meter.llm_calls),
+            calls=list(meter.calls),
+            by_node=dict(meter.by_node),
+            requests=int(meter.requests),
+            retries=int(meter.retries),
+            evidence=int(progress.get("evidence") or 0),
+            output_truncated=bool(getattr(meter, "output_truncated", False)),
             held_out=scenario in held_out(),
         )
     return RunRecord(

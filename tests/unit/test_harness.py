@@ -163,9 +163,19 @@ def test_a_cost_cap_abort_still_records_a_run_and_cleans_up():
         meter.add(100_000, 0)
         return {"steps": 1}
 
-    rec = run_scenario("02", 1, meter=meter, run=run, cleanup=lambda: cleaned.append(True))
+    rec = run_scenario(
+        "02",
+        1,
+        meter=meter,
+        run=run,
+        cleanup=lambda: cleaned.append(True),
+        progress={"node": "validate_findings", "steps": 3, "evidence": 2},
+    )
     assert cleaned == [True], "cleanup runs on an abort"
-    assert rec.category == "budget_exceeded:run_usd" and rec.status == "aborted"
+    assert rec.status == "aborted"
+    assert rec.category.startswith("budget_exceeded:run_usd spent="), rec.category
+    assert rec.cap_usd == meter.caps.run_usd and rec.spent_usd > rec.cap_usd
+    assert rec.last_node == "validate_findings" and rec.steps == 3 and rec.evidence == 2
     assert meter.session_usd > 0, "the spend counts toward the session cap"
     assert meter.session_tokens > 0
 
