@@ -3,6 +3,8 @@
 import subprocess
 import sys
 
+import pytest
+
 from evolv.eval.env import allowlisted, redact_env, sandbox_env
 
 FULL = {
@@ -60,3 +62,72 @@ def test_the_key_never_appears_in_a_record_or_a_prompt_log(tmp_path):
     records.write_text(json.dumps([RunRecord("02", 1, "m", 1, 0.0, 1, "x", "y").as_dict()]))
     assert_clean([records, tmp_path / "prompts.jsonl"])
     assert key not in (tmp_path / "prompts.jsonl").read_text()
+
+
+# ---- the allowlist is explicit, and it is reported by name only ----
+
+PROXY_NAMES = ("HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy")
+
+
+@pytest.mark.parametrize("name", PROXY_NAMES)
+def test_each_proxy_spelling_is_passed_when_set(name):
+    from evolv.eval.env import allowlisted
+
+    assert allowlisted({name: "http://proxy.test:3128"}) == {name: "http://proxy.test:3128"}
+
+
+def test_the_model_endpoint_is_passed():
+    from evolv.eval.env import allowlisted
+
+    assert allowlisted({"EVOLV_BASE_URL": "http://localhost:11434/v1"}) == {
+        "EVOLV_BASE_URL": "http://localhost:11434/v1"
+    }
+
+
+def test_everything_else_is_dropped_even_when_it_looks_useful():
+    from evolv.eval.env import allowlisted
+
+    passed = allowlisted(
+        {
+            "AWS_SECRET_ACCESS_KEY": "x",
+            "GITHUB_TOKEN": "y",
+            "SHELL": "/bin/zsh",
+            "PATH": "/bin",
+            "HOME": "/h",
+        }
+    )
+    assert passed == {"PATH": "/bin", "HOME": "/h"}
+
+
+def test_the_allowlist_is_reported_by_name_only():
+    from evolv.eval.env import describe
+
+    line = describe(
+        {"OPENAI_API_KEY": "sk-verysecret", "https_proxy": "http://user:ordinary-password@proxy:1"}
+    )
+    assert "OPENAI_API_KEY" in line and "https_proxy" in line
+    assert "sk-verysecret" not in line
+    assert "ordinary-password" not in line and "proxy:1" not in line
+
+
+def test_no_value_appears_in_a_plan_line(monkeypatch):
+    from evolv.eval.harness import Caps
+    from evolv.eval.runner_live import make_plan
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-planted-value")
+    monkeypatch.setenv("https_proxy", "http://planted-proxy:3128")
+    text = "\n".join(
+        make_plan(
+            context="agent-lab",
+            fingerprint="f",
+            scenarios=["02"],
+            caps=Caps(),
+            runs=1,
+            seed=1,
+            model="m",
+            allow_dirty=True,
+        ).lines()
+    )
+    assert "sk-planted-value" not in text
+    assert "planted-proxy" not in text
+    assert "OPENAI_API_KEY" in text

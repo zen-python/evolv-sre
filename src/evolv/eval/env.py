@@ -10,7 +10,23 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 
-ALLOWED = ("OPENAI_API_KEY", "PATH", "HOME")
+# The credential, the model endpoint, both spellings of the three proxy variables, and
+# the two path variables a subprocess needs. Everything else is dropped, including
+# anything a shell profile exported.
+ALLOWED = (
+    "OPENAI_API_KEY",
+    "PATH",
+    "HOME",
+    "EVOLV_BASE_URL",
+    "HTTPS_PROXY",
+    "HTTP_PROXY",
+    "NO_PROXY",
+    "https_proxy",
+    "http_proxy",
+    "no_proxy",
+)
+# Never printed, only named.
+SECRET_NAMES = ("OPENAI_API_KEY",)
 
 
 def allowlisted(
@@ -20,6 +36,15 @@ def allowlisted(
     src = os.environ if source is None else source
     names = tuple(dict.fromkeys((*ALLOWED, key_env)))
     return {name: src[name] for name in names if name in src}
+
+
+def describe(source: Mapping[str, str] | None = None) -> str:
+    """What was passed on, by name and count. Never a value."""
+    passed = allowlisted(source)
+    names = ", ".join(sorted(passed)) or "none"
+    return (
+        f"env: {len(passed)} passed ({names}); {len(ALLOWED) - len(passed)} unset of {len(ALLOWED)}"
+    )
 
 
 def sandbox_env() -> dict[str, str]:

@@ -15,6 +15,8 @@ from evolv.broker.server import Broker, BrokerConfig, make_broker
 from evolv.broker.token import TokenSource
 from evolv.cluster import get_context, load_kubeconfig, tls_for
 from evolv.config import Settings, settings
+from evolv.eval.harness import OutputTruncated
+from evolv.graph import limits
 from evolv.graph.llm import chat_model, check_egress
 from evolv.graph.meter import Meter
 from evolv.graph.prompts.system import SYSTEM_PROMPT
@@ -44,10 +46,15 @@ class Runtime:
     max_tool_calls: int = 40
     _http: httpx.AsyncClient | None = None
     _llm: Any = None
+    # One client per kind of call: reasoning effort and completion allowance differ.
+    _llms: dict[str, Any] = field(default_factory=dict, init=False)
     # The graph's checkpointer. None means the hardened sqlite file under home;
     # tests and embedders substitute an in-memory saver.
     checkpointer: Any = None
     meter: Meter = field(init=False)
+    # Where the streaming runner is, so a call can be attributed to its node and an
+    # aborted run can still report how far it got.
+    last_progress: dict[str, Any] = field(default_factory=dict, init=False)
 
     def __post_init__(self) -> None:
         s = self.settings
@@ -236,21 +243,47 @@ class Runtime:
     async def llm_json(self, prompt: str, state: dict, key: str = "") -> dict:
         pol = self.policy.for_context(state.get("context") or self.context)
         check_egress(pol.llm_egress)
-        if self._llm is None:
-            self._llm = chat_model()
+        # Read before the client is built: it is both what the request carries and what
+        # the pre-call bound prices, so it must not depend on whether the client exists.
+        limit = limits.for_kind(key)
+        # The session may tighten a kind's allowance, never widen it past the cap.
+        capped = getattr(getattr(self.meter, "caps", None), "max_output_tokens", None)
+        allowance = (
+            min(limit.max_completion_tokens, capped) if capped else limit.max_completion_tokens
+        )
+        client = self._llms.get(key or "*")
+        if client is None:
+            client = chat_model(allowance, limit.reasoning_effort)
+            self._llms[key or "*"] = client
         from langchain_core.messages import HumanMessage, SystemMessage
 
         messages = [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)]
         check_before = getattr(self.meter, "check_before_call", None)
         if check_before is not None:
-            est_prompt_tokens = sum(len(str(getattr(m, "content", m))) for m in messages) // 4
-            check_before(est_prompt_tokens)
-        resp = await self._llm.ainvoke(messages)
+            chars = sum(len(str(getattr(m, "content", m))) for m in messages)
+            # Scaled: four characters per token is an average, and a JSON prompt with ids
+            # and timestamps is denser than prose.
+            from evolv.config import settings as _settings
+
+            est_prompt_tokens = int(chars / 4 * _settings().token_safety_factor)
+            # The same allowance the request carries, so the bound is the real worst case.
+            check_before(est_prompt_tokens, allowance or _settings().max_output_tokens)
+        resp = await client.ainvoke(messages)
         before = self.meter.snapshot()
         self.meter.llm(messages, resp)
         after = self.meter.snapshot()
+        record_call = getattr(self.meter, "record_call", None)
+        if record_call is not None:
+            node = str((getattr(self, "last_progress", None) or {}).get("node") or key or "-")
+            record_call(
+                node,
+                int((after.get("prompt_tokens") or 0) - (before.get("prompt_tokens") or 0)),
+                int((after.get("completion_tokens") or 0) - (before.get("completion_tokens") or 0)),
+            )
         # Only the delta goes into state; the reducer adds it to what is there.
         state["budget"] = {k: after[k] - before[k] for k in ("tokens", "llm_calls")}
+        if getattr(self.meter, "output_truncated", False):
+            raise OutputTruncated(key or "*", allowance)
         text = resp.content if isinstance(resp.content, str) else str(resp.content)
         return _extract_json(text)
 

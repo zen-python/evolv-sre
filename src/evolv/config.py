@@ -38,6 +38,18 @@ class Settings(BaseSettings):
     max_script_repairs: int = 2
     max_evidence_excerpt: int = 2_000
     max_tool_output_per_turn: int = 24_000
+    # The model must be told how much it may write back, or the completion is
+    # unbounded and no cost cap can be enforced before the call.
+    max_output_tokens: int = 4096
+    # How many times the client retries a failed call. Each retry is a real request
+    # that costs real input tokens, so the number is explicit and the transport
+    # checks the cap before every one of them.
+    max_retries: int = 4
+    # The fallback effort; graph/limits.py sets one per kind of call.
+    reasoning_effort: str = "medium"
+    # Characters-per-token of 4 undercounts JSON and non-English text, so the
+    # pre-call estimate is scaled before it is priced.
+    token_safety_factor: float = 1.3
     checkpoint_retention_days: int = 30
     sandbox_wall_clock_s: int = 15
     sandbox_memory_mb: int = 256

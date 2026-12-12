@@ -272,7 +272,9 @@ def live(
 ) -> None:
     """Plan or run a live validation session against the lab. Never touches another cluster."""
     from evolv.config import settings
+    from evolv.eval.artifacts import tighten
     from evolv.eval.live import commit_of, verify_cluster
+    from evolv.eval.llm_probe import probe as probe_llm
     from evolv.eval.preflight import (
         IdentityTooBroad,
         check_identity,
@@ -283,6 +285,16 @@ def live(
     from evolv.eval.runner_live import confirm as require_confirmation
     from evolv.runtime import Runtime
 
+    # Before anything is staged or spent: does the model endpoint answer at all?
+    endpoint = probe_llm(settings().base_url)
+    typer.echo(endpoint.line())
+    if not endpoint.reachable:
+        typer.echo(
+            "refused: the model endpoint is not reachable; nothing was staged. "
+            "Check EVOLV_BASE_URL, the proxy, and that the server is running.",
+            err=True,
+        )
+        raise typer.Exit(EXIT_FAIL)
     if preflight:
         lab = context or "agent-lab"
         try:
@@ -305,6 +317,9 @@ def live(
         raise typer.Exit(EXIT_OK)
 
     try:
+        # A previous release wrote prompt logs world-readable: tighten them before this
+        # session adds more.
+        tighten()
         ctx = context or "agent-lab"
         chosen = scenario or ["02"]
         if smoke:
@@ -372,7 +387,7 @@ def live(
     from evolv.eval.promptlog import client_for as _client_for
     from evolv.graph import llm as _llm
 
-    _llm.set_http_client(_client_for(log))
+    _llm.set_http_client(_client_for(log, meter=deps.meter))
     result = run_session(
         deps=deps,
         scenarios=chosen_entries,
@@ -393,7 +408,13 @@ def live(
     typer.echo(live_report(recorded, {s: str(by_id[s].get("cls")) for s in session_plan.scenarios}))
     write_private(
         out / f"{run_id}.summary.json",
-        {"plan": session_plan.lines(), "checks": [c.line() for c in result.checks]},
+        {
+            "plan": session_plan.lines(),
+            "checks": [c.line() for c in result.checks],
+            # The records travel with the summary: a pass is only reviewable if the fix
+            # it proposed and the dry run that judged it are in the artifact.
+            "records": [r.as_dict() for r in recorded],
+        },
     )
     raise typer.Exit(EXIT_OK if result.ok else EXIT_FAIL)
 
@@ -411,11 +432,18 @@ def live_cleanup(
         names = leftovers(context)
         typer.echo(f"leftovers {len(names)}: {', '.join(names) or '-'}")
         raise typer.Exit(EXIT_OK)
-    result = cleanup(context, run_id)
+    result = cleanup(context, run_id, on_progress=lambda line: typer.echo(line, err=True))
     typer.echo(f"deleted {len(result.deleted)}: {', '.join(result.deleted) or '-'}")
     if result.failed:
         typer.echo(f"failed {len(result.failed)}: {', '.join(result.failed)}", err=True)
         raise typer.Exit(EXIT_FAIL)
+    if result.remaining:
+        typer.echo(
+            f"still Terminating after {result.waited_s:.0f}s: {', '.join(result.remaining)}",
+            err=True,
+        )
+        raise typer.Exit(EXIT_FAIL)
+    typer.echo(f"converged in {result.waited_s:.0f}s: nothing left")
     raise typer.Exit(EXIT_OK)
 
 

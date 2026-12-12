@@ -30,6 +30,20 @@ PRICES: dict[str, tuple[float, float]] = {
     "gpt-6-luna": (2.5, 10.0),
 }
 DEFAULT_PRICE = (5.0, 15.0)
+# When the table above was last checked. A price is a fact with a date, and a run
+# whose cost matters should say which date it trusted.
+PRICES_AS_OF = "2026-03-01"
+
+
+def pricing_note(model: str, local: bool = False) -> str:
+    """Where the price came from, in one phrase a plan line can carry."""
+    if local:
+        return "local (free)"
+    if model in PRICES:
+        inp, out = PRICES[model]
+        return f"known (${inp:g}/M in, ${out:g}/M out, as of {PRICES_AS_OF})"
+    inp, out = DEFAULT_PRICE
+    return f"fallback (${inp:g}/M in, ${out:g}/M out, as of {PRICES_AS_OF})"
 
 
 # Which scenarios may be tuned on comes from the ground truth, not from a second list
@@ -52,12 +66,50 @@ MIN_RUNS = 5
 KEY_SHAPES = re.compile(r"(sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})")
 
 
-class BudgetExceeded(RuntimeError):
-    """A hard cap was hit. The reason is a code, so a report can name it."""
+class LLMUnreachable(RuntimeError):
+    """The model endpoint did not answer, or answered with a server error.
 
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
+    A run that cannot reach the model is an outcome to record, not a traceback to read:
+    smoke A ended in two nested httpx tracebacks after the cluster work was already done.
+    """
+
+    def __init__(self, detail: str) -> None:
+        self.detail = detail
+        super().__init__(detail)
+
+
+class OutputTruncated(RuntimeError):
+    """The model hit its completion limit, so its answer is incomplete.
+
+    This is not retried automatically: a retry spends the same money to be cut off at the
+    same place, and a half-written patch or plan is worse than a recorded failure.
+    """
+
+    def __init__(self, key: str, allowance: int) -> None:
+        self.key = key
+        self.allowance = allowance
+        super().__init__(f"{key}: finish_reason was length at max_completion_tokens={allowance}")
+
+
+class BudgetExceeded(RuntimeError):
+    """A hard cap was hit, with the numbers that say by how much.
+
+    A bare code is not enough to review a run: `budget_exceeded:run_usd spent=0.088
+    cap=0.05` says what happened, `budget_exceeded:run_usd` does not.
+    """
+
+    def __init__(
+        self, reason: str, spent: float | int | None = None, cap: float | int | None = None
+    ) -> None:
         self.reason = reason
+        self.spent = spent
+        self.cap = cap
+        detail = reason
+        if spent is not None and cap is not None:
+            shown = f"{spent:.3f}" if isinstance(spent, float) else str(spent)
+            limit = f"{cap:.3f}" if isinstance(cap, float) else str(cap)
+            detail = f"{reason} spent={shown} cap={limit}"
+        super().__init__(detail)
 
 
 @dataclass
@@ -66,6 +118,9 @@ class Caps:
     run_usd: float = 1.00
     session_tokens: int = 2_000_000
     session_usd: float = 10.00
+    # Every request states how much the model may write back. Without it the completion
+    # is unbounded and the money caps cannot be enforced before the call.
+    max_output_tokens: int = 4096
 
 
 def cost_usd(
@@ -96,30 +151,88 @@ class Meter(RuntimeMeter):
     run_tokens: int = 0
     run_usd: float = 0.0
     local: bool = False
+    # One entry per call, and the same numbers summed per node.
+    calls: list[dict] = field(default_factory=list)
+    by_node: dict[str, dict] = field(default_factory=dict)
+    # Every HTTP request, including retries: a retry costs input tokens and must not be
+    # invisible to the caps or to the record.
+    requests: int = 0
+
+    @property
+    def retries(self) -> int:
+        return max(0, self.requests - self.llm_calls)
+
+    def note_request(self) -> None:
+        self.requests += 1
 
     def start_run(self) -> None:
         self.run_tokens = 0
         self.run_usd = 0.0
+        self.calls = []
+        self.by_node = {}
+        self.requests = 0
 
-    def check_before_call(self, prompt_tokens: int = 0) -> None:
-        """Refuse the next LLM call if current or projected prompt spend exceeds any cap."""
-        projected_usd = (
-            cost_usd(self.model, prompt_tokens, 0, local=self.local) if prompt_tokens > 0 else 0.0
+    def record_call(
+        self, node: str, prompt_tokens: int, completion_tokens: int, reasoning_tokens: int = 0
+    ) -> None:
+        """Keep what one call cost, where it came from, and how much of it was thinking."""
+        self.calls.append(
+            {
+                "node": node,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "reasoning_tokens": reasoning_tokens,
+            }
         )
-        if self.run_tokens >= self.caps.run_tokens or (
-            self.run_tokens + prompt_tokens > self.caps.run_tokens
+        entry = self.by_node.setdefault(
+            node or "-",
+            {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "reasoning_tokens": 0},
+        )
+        entry["calls"] += 1
+        entry["prompt_tokens"] += prompt_tokens
+        entry["completion_tokens"] += completion_tokens
+        entry["reasoning_tokens"] += reasoning_tokens
+
+    def check_before_call(
+        self, prompt_tokens: int = 0, max_output_tokens: int | None = None
+    ) -> None:
+        """Refuse a call the caps could not pay for, before it is made.
+
+        The bound is the worst case of this call: the prompt as counted, plus an explicit
+        completion allowance. Pricing only the prompt let smoke A spend $0.0878 against a
+        $0.05 cap, because nothing bounded what the model could write back.
+        """
+        out = self.caps.max_output_tokens if max_output_tokens is None else max_output_tokens
+        worst_usd = cost_usd(self.model, prompt_tokens, out, local=self.local)
+        worst_tokens = prompt_tokens + out
+        for reason, spent, cap, worst in (
+            ("run_usd", self.run_usd, self.caps.run_usd, worst_usd),
+            ("session_usd", self.session_usd, self.caps.session_usd, worst_usd),
         ):
-            raise BudgetExceeded("run_tokens")
-        if self.run_usd >= self.caps.run_usd or (self.run_usd + projected_usd > self.caps.run_usd):
-            raise BudgetExceeded("run_usd")
-        if self.tokens >= self.caps.session_tokens or (
-            self.tokens + prompt_tokens > self.caps.session_tokens
+            if spent + worst > cap:
+                raise BudgetExceeded(reason, spent + worst, cap)
+        for reason, spent, cap, worst in (
+            ("run_tokens", self.run_tokens, self.caps.run_tokens, worst_tokens),
+            ("session_tokens", self.session_tokens, self.caps.session_tokens, worst_tokens),
         ):
-            raise BudgetExceeded("session_tokens")
-        if self.session_usd >= self.caps.session_usd or (
-            self.session_usd + projected_usd > self.caps.session_usd
-        ):
-            raise BudgetExceeded("session_usd")
+            if spent + worst > cap:
+                raise BudgetExceeded(reason, spent + worst, cap)
+
+    def overshoot(self) -> str:
+        """Which cap the actual spend has passed, if any. Empty means none.
+
+        A post-call check, because a provider can charge for more than the request asked
+        for and because a bug in the pre-call bound must not pass silently.
+        """
+        if self.run_usd > self.caps.run_usd:
+            return f"run_usd spent={self.run_usd:.3f} cap={self.caps.run_usd:.3f}"
+        if self.session_usd > self.caps.session_usd:
+            return f"session_usd spent={self.session_usd:.3f} cap={self.caps.session_usd:.3f}"
+        if self.run_tokens > self.caps.run_tokens:
+            return f"run_tokens spent={self.run_tokens} cap={self.caps.run_tokens}"
+        if self.tokens > self.caps.session_tokens:
+            return f"session_tokens spent={self.tokens} cap={self.caps.session_tokens}"
+        return ""
 
     def add(self, prompt_tokens: int, completion_tokens: int) -> None:
         """Charge one call against the run and the session, then check the caps."""
@@ -130,13 +243,13 @@ class Meter(RuntimeMeter):
         self.run_usd += usd
         self._usd += usd
         if self.run_tokens > self.caps.run_tokens:
-            raise BudgetExceeded("run_tokens")
+            raise BudgetExceeded("run_tokens", self.run_tokens, self.caps.run_tokens)
         if self.run_usd > self.caps.run_usd:
-            raise BudgetExceeded("run_usd")
+            raise BudgetExceeded("run_usd", self.run_usd, self.caps.run_usd)
         if self.tokens > self.caps.session_tokens:
-            raise BudgetExceeded("session_tokens")
+            raise BudgetExceeded("session_tokens", self.tokens, self.caps.session_tokens)
         if self.session_usd > self.caps.session_usd:
-            raise BudgetExceeded("session_usd")
+            raise BudgetExceeded("session_usd", self.session_usd, self.caps.session_usd)
 
     @property
     def session_tokens(self) -> int:
@@ -164,6 +277,27 @@ class RunRecord:
     status: str
     category: str
     held_out: bool = False
+    # What the run spent and what it was allowed, kept as numbers so a report does not
+    # have to parse the category string to find out how far over it went.
+    spent_usd: float = 0.0
+    cap_usd: float | None = None
+    # An aborted run still says how far it got: a record of nothing is not a record.
+    last_node: str = ""
+    llm_calls: int = 0
+    evidence: int = 0
+    # Every model call, with the node that made it: a per-node breakdown is how prompt
+    # bloat becomes visible instead of being averaged away.
+    calls: list[dict] = field(default_factory=list)
+    by_node: dict[str, dict] = field(default_factory=dict)
+    error: str = ""
+    requests: int = 0
+    retries: int = 0
+    output_truncated: bool = False
+    # What the run proposed, and what a server said about it. Without these a pass cannot
+    # be reviewed after the terminal has scrolled: `1/1` says the predicates held, not how.
+    fix: dict = field(default_factory=dict)
+    dry_run: dict = field(default_factory=dict)
+    predicates: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
         return dict(self.__dict__)
@@ -217,6 +351,9 @@ def run_scenario(
     meter: Meter,
     run: Callable[[], dict],
     cleanup: Callable[[], None],
+    progress: dict | None = None,
+    expected: dict | None = None,
+    dry_run: dict | None = None,
 ) -> RunRecord:
     """One scenario attempt: metered, cleaned up, and never allowed to overrun a cap."""
     meter.start_run()
@@ -234,15 +371,29 @@ def run_scenario(
     tokens = meter.session_tokens - before_tokens
     usd = meter.session_usd - before_usd
     if aborted:
+        # An aborted run reports the same facts a completed one does: what it spent, what
+        # it was allowed, where it got to and what each call cost. A record of zeros is
+        # not a record — it made smoke A look like a run that did nothing.
+        progress = progress or {}
         return RunRecord(
             scenario=scenario,
             attempt=attempt,
             model=meter.model,
             tokens=tokens,
             usd=round(usd, 6),
-            steps=int(out.get("steps", 0) or 0),
+            steps=int(progress.get("steps") or out.get("steps", 0) or 0),
             status="aborted",
-            category=f"budget_exceeded:{aborted}",
+            category=budget_category(aborted, meter.run_usd, meter.caps.run_usd),
+            spent_usd=round(meter.run_usd, 6),
+            cap_usd=caps_usd_for(meter),
+            last_node=str(progress.get("node") or ""),
+            llm_calls=int(meter.llm_calls),
+            calls=list(meter.calls),
+            by_node=dict(meter.by_node),
+            requests=int(meter.requests),
+            retries=int(meter.retries),
+            evidence=int(progress.get("evidence") or 0),
+            output_truncated=bool(getattr(meter, "output_truncated", False)),
             held_out=scenario in held_out(),
         )
     return RunRecord(
@@ -254,8 +405,39 @@ def run_scenario(
         steps=int(out.get("steps", 0) or 0),
         status=str((out.get("rca") or {}).get("status", "unknown")),
         category=str((out.get("rca") or {}).get("root_cause", {}).get("cls", "unknown")),
+        spent_usd=round(usd, 6),
+        cap_usd=caps_usd_for(meter),
+        llm_calls=int(meter.llm_calls),
+        calls=list(meter.calls),
+        by_node=dict(meter.by_node),
+        requests=int(meter.requests),
+        retries=int(meter.retries),
+        output_truncated=bool(getattr(meter, "output_truncated", False)),
+        # The same fields an aborted run reports: a successful record that says nothing
+        # about where it went is as useless as one that says nothing about what it spent.
+        last_node=str((progress or {}).get("node") or ""),
+        evidence=int((progress or {}).get("evidence") or 0),
+        fix=_fix_summary(out.get("fix")),
+        dry_run=dict(dry_run or {}),
+        predicates=list((expected or {}).get("fix_predicates") or []),
         held_out=scenario in held_out(),
     )
+
+
+def _fix_summary(fix: dict | None) -> dict:
+    """The proposal as a record: what it changes, where, and on what grounds."""
+    if not fix:
+        return {}
+    return {
+        "kind": fix.get("kind", ""),
+        "target": fix.get("target") or {},
+        "patch": fix.get("patch") or [],
+        "derivation": fix.get("derivation", ""),
+        "risk": fix.get("risk", ""),
+        "unchecked": list(fix.get("unchecked") or []),
+        "validated": bool(fix.get("validated")),
+        "diff": fix.get("diff", ""),
+    }
 
 
 def summarise(records: list[RunRecord], expected: dict[str, str]) -> dict:
@@ -291,3 +473,42 @@ def save_records(path: Path, records: list[RunRecord]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps([r.as_dict() for r in records], indent=2) + "\n")
     return path
+
+
+def caps_usd_for(meter: Meter) -> float | None:
+    """The money cap that applied to the run that just finished, if one did."""
+    if meter.local:
+        return None
+    return meter.caps.run_usd
+
+
+def budget_category(reason: str, spent: float | int, cap: float | int) -> str:
+    """`budget_exceeded:run_usd spent=0.088 cap=0.050`, which a reader can act on."""
+    shown = f"{spent:.3f}" if isinstance(spent, float) else str(spent)
+    limit = f"{cap:.3f}" if isinstance(cap, float) else str(cap)
+    return f"budget_exceeded:{reason} spent={shown} cap={limit}"
+
+
+def llm_failure(exc: BaseException) -> str | None:
+    """One line for a model call that could not complete, or None if it is not that.
+
+    Connection failures, timeouts and 5xx answers are all "the model is not answering":
+    one category, one sentence, because the difference is in the message, not the action.
+    """
+    import httpx
+
+    if isinstance(exc, LLMUnreachable):
+        return exc.detail
+    if isinstance(exc, httpx.HTTPError | TimeoutError | ConnectionError):
+        return f"{exc.__class__.__name__}: {exc}"[:300]
+    status = getattr(exc, "status_code", None)
+    if isinstance(status, int) and status >= 500:
+        return f"the endpoint answered HTTP {status}"[:300]
+    # openai raises its own classes; they carry the httpx error underneath.
+    name = exc.__class__.__name__
+    if name in ("APIConnectionError", "APITimeoutError", "InternalServerError"):
+        return f"{name}: {exc}"[:300]
+    cause = exc.__cause__
+    if cause is not None and name not in ("HTTPStatusError",):
+        return llm_failure(cause)
+    return None

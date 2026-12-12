@@ -10,6 +10,14 @@ class _Graph:
     async def ainvoke(self, state, config, durability=None):
         return self.out
 
+    async def astream(self, state, config, stream_mode=None, durability=None):
+        """One update per node, in the shape the real graph streams: `{node: partial}`."""
+        for index, key in enumerate(self.out):
+            yield {f"node{index}": {key: self.out[key]}}
+
+    async def aget_state(self, config):
+        return type("S", (), {"values": self.out})()
+
 
 class _RT:
     def __init__(self, context: str) -> None:

@@ -14,7 +14,7 @@ class EgressDenied(RuntimeError):
 
 
 @lru_cache(maxsize=1)
-def chat_model() -> Any:
+def chat_model(max_output_tokens: int | None = None, reasoning_effort: str | None = None) -> Any:
     """A chat model with retries. Provider package imported lazily."""
     from langchain_openai import ChatOpenAI
 
@@ -30,7 +30,11 @@ def chat_model() -> Any:
         base_url=s.base_url,
         api_key=key or "not-needed-for-local",
         temperature=s.temperature,
-        max_retries=4,
+        max_tokens=max_output_tokens or s.max_output_tokens,
+        # A reasoning model writes its thinking before its answer, and both count
+        # against the completion budget: the effort is a cost decision per call.
+        reasoning_effort=reasoning_effort or s.reasoning_effort,
+        max_retries=s.max_retries,
         timeout=120,
         # A live run injects a recording transport here, so the prompt log is written
         # from the bytes actually sent rather than from what the agent believes it sent.

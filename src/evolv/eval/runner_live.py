@@ -11,8 +11,8 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from evolv.eval.harness import PRICES, Caps, cost_usd
-from evolv.eval.live import LAB, Naming
+from evolv.eval.harness import Caps, cost_usd, pricing_note
+from evolv.eval.live import LAB, Naming, tree_state
 from evolv.eval.preflight import unrunnable
 
 
@@ -31,10 +31,17 @@ class Plan:
     worst_case_usd: float
     model: str
     seed: int
+    dirty: bool = False
     pricing: str = "fallback"
     features: dict[str, bool] = field(default_factory=dict)
     local: bool = False
     caps_defaulted: bool = False
+
+    def env_line(self) -> str:
+        """What the run may see of the environment, by name only."""
+        from evolv.eval.env import describe
+
+        return f"{'env':<12} {describe().removeprefix('env: ')}"
 
     def lines(self) -> list[str]:
         return [
@@ -49,6 +56,8 @@ class Plan:
             f"session_tokens={self.caps.session_tokens} session_usd={self.caps.session_usd:.2f}"
             + (" (token caps only: the endpoint is local and free)" if self.local else ""),
             f"worst case   ${self.worst_case_usd:.2f}",
+            f"dirty        {'yes' if self.dirty else 'no'}",
+            self.env_line(),
             "addons       "
             + (
                 ", ".join(f"{k}={'yes' if v else 'no'}" for k, v in sorted(self.features.items()))
@@ -59,7 +68,11 @@ class Plan:
 
 
 def worst_case(caps: Caps, runs: int) -> float:
-    """The most a session could spend: every run hits its own cap, within the session's."""
+    """The most a session can spend, from the same bound the pre-call check enforces.
+
+    Each run is refused before a call its own cap could not pay for, so a run cannot
+    exceed `run_usd`; the session cannot exceed the smaller of the sum and its own cap.
+    """
     per_run = min(caps.run_usd * runs, caps.session_usd)
     return round(per_run, 4)
 
@@ -76,6 +89,7 @@ def make_plan(
     exists: Callable[[str], bool] | None = None,
     features: dict[str, bool] | None = None,
     local: bool = False,
+    allow_dirty: bool = False,
 ) -> Plan:
     """Everything a session would do, with the refusals that stop a bad one.
 
@@ -83,6 +97,12 @@ def make_plan(
     would reuse names every session, so a leftover from an interrupted run would collide
     with the next, and the agent would see the same names every time.
     """
+    _, dirty = tree_state()
+    if dirty and not allow_dirty:
+        raise Refused(
+            "the working tree has uncommitted changes: a live result must be reproducible "
+            "from the commit it reports"
+        )
     if context != LAB:
         raise Refused(f"live validation runs only against {LAB!r}, got {context!r}")
     if caps is None:
@@ -128,9 +148,10 @@ def make_plan(
         worst_case_usd=worst_case(caps, runs * len(scenarios)),
         model=model,
         seed=seed,
-        pricing="local (free)" if local else ("known" if model in PRICES else "fallback"),
+        pricing=pricing_note(model, local),
         features=features or {},
         local=local,
+        dirty=dirty,
         caps_defaulted=defaults,
     )
 

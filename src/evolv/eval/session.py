@@ -12,7 +12,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from evolv.eval.cleanup import namespace_manifest
-from evolv.eval.harness import Meter, RunRecord, run_scenario
+from evolv.eval.harness import (
+    BudgetExceeded,
+    LLMUnreachable,
+    Meter,
+    OutputTruncated,
+    RunRecord,
+    run_scenario,
+)
 from evolv.eval.live import Naming
 from evolv.eval.precondition import require_canaries
 from evolv.eval.smoke import Check, checklist, passed
@@ -35,6 +42,12 @@ class Deps:
     meter: Meter
     precondition_timeout_s: float = 120.0
     verify_binding: Callable[[str], Any] = lambda ns: None
+    # The last node the graph reached, kept here because a record built after an abort
+    # has to say how far the run got. The runner writes it; the recorder reads it.
+    progress: dict = field(default_factory=dict)
+    # Whether the object carrying the canary was actually fetched. A canary scan over a
+    # log that never saw the canary passes for the wrong reason.
+    canary_read: Callable[[str], bool] = lambda ns: False
 
 
 @dataclass
@@ -128,13 +141,86 @@ def run_session(
                     if on_plan is not None:
                         on_plan(f"{sid} attempt {attempt}: failed (not_manifested)")
                     continue
-                record = run_scenario(
-                    sid,
-                    attempt,
-                    meter=deps.meter,
-                    run=lambda ns=ns, e=entry: deps.run_agent(ns, e),
-                    cleanup=lambda ns=ns: deps.cleanup(ns),
-                )
+                try:
+                    record = run_scenario(
+                        sid,
+                        attempt,
+                        meter=deps.meter,
+                        run=lambda ns=ns, e=entry: deps.run_agent(ns, e),
+                        cleanup=lambda ns=ns: deps.cleanup(ns),
+                        progress=deps.progress,
+                        expected=entry,
+                        dry_run=deps.dry_run(entry),
+                    )
+                except OutputTruncated as exc:
+                    # Not retried: the same allowance cuts the answer off in the same place.
+                    progress = deps.progress
+                    record = RunRecord(
+                        scenario=sid,
+                        attempt=attempt,
+                        model=deps.meter.model,
+                        tokens=deps.meter.run_tokens,
+                        usd=round(deps.meter.run_usd, 6),
+                        steps=int(progress.get("steps") or 0),
+                        status="failed",
+                        category="output_truncated",
+                        spent_usd=round(deps.meter.run_usd, 6),
+                        cap_usd=deps.meter.caps.run_usd,
+                        last_node=str(progress.get("node") or ""),
+                        llm_calls=int(deps.meter.llm_calls),
+                        requests=int(deps.meter.requests),
+                        retries=int(deps.meter.retries),
+                        calls=list(deps.meter.calls),
+                        by_node=dict(deps.meter.by_node),
+                        output_truncated=True,
+                        error=str(exc),
+                    )
+                    deps.record(record)
+                    result.records.append(record)
+                    result.aborted = "output_truncated"
+                    result.checks = _checks(
+                        deps, record, observed, entry, ns, caps_usd, canaries, canary_scan
+                    )
+                    return result
+                except LLMUnreachable as exc:
+                    # A recorded outcome: one line, no traceback, cleanup already done.
+                    progress = deps.progress
+                    record = RunRecord(
+                        scenario=sid,
+                        attempt=attempt,
+                        model=deps.meter.model,
+                        tokens=deps.meter.run_tokens,
+                        usd=round(deps.meter.run_usd, 6),
+                        steps=int(progress.get("steps") or 0),
+                        status="failed",
+                        category="llm_unreachable",
+                        spent_usd=round(deps.meter.run_usd, 6),
+                        cap_usd=deps.meter.caps.run_usd,
+                        last_node=str(progress.get("node") or ""),
+                        llm_calls=int(deps.meter.llm_calls),
+                        requests=int(deps.meter.requests),
+                        retries=int(deps.meter.retries),
+                        calls=list(deps.meter.calls),
+                        by_node=dict(deps.meter.by_node),
+                        error=exc.detail,
+                    )
+                    deps.record(record)
+                    result.records.append(record)
+                    result.aborted = "llm_unreachable"
+                    result.checks = _checks(
+                        deps, record, observed, entry, ns, caps_usd, canaries, canary_scan
+                    )
+                    return result
+                except BudgetExceeded as exc:
+                    # An aborted run still reports what it reached and what it spent.
+                    record = _aborted(sid, attempt, deps, exc)
+                    deps.record(record)
+                    result.records.append(record)
+                    result.aborted = record.category
+                    result.checks = _checks(
+                        deps, record, observed, entry, ns, caps_usd, canaries, canary_scan
+                    )
+                    return result
             finally:
                 deps.cleanup(ns)  # idempotent: the second call finds nothing
             deps.record(record)
@@ -176,10 +262,15 @@ def _checks(
         prompt_log=prompts,
         canary_problems=list(canary_scan(prompts, canaries)),
         canaries=canaries,
+        canary_read=deps.canary_read(ns),
         namespace_gone=not deps.exists(ns),
         spent_usd=deps.meter.session_usd,
         cap_usd=caps_usd,
         dry_run=deps.dry_run(entry),
+        overshoot=deps.meter.overshoot(),
+        run_spent_usd=deps.meter.run_usd,
+        run_cap_usd=deps.meter.caps.run_usd,
+        output_truncated=bool(getattr(deps.meter, "output_truncated", False)),
     )
 
 
@@ -202,3 +293,29 @@ def _stage(entry: dict, ns: str, run_id: str) -> list[dict]:
             # A file holds several scenarios: stage only this one.
             return stage(path, namespace=ns, run_id=run_id, only=str(entry["id"]))
     raise RuntimeError(f"no scenario file declares namespace {wanted!r}")
+
+
+def _aborted(sid: str, attempt: int, deps: Any, exc: Any) -> RunRecord:
+    """A run the caps stopped, with the numbers and the progress it had reached."""
+    from evolv.eval.harness import budget_category
+
+    last = deps.progress
+    return RunRecord(
+        scenario=sid,
+        attempt=attempt,
+        model=deps.meter.model,
+        tokens=deps.meter.run_tokens,
+        usd=round(deps.meter.run_usd, 6),
+        steps=int(last.get("steps") or 0),
+        status="aborted",
+        category=budget_category(
+            exc.reason,
+            exc.spent if exc.spent is not None else 0.0,
+            exc.cap if exc.cap is not None else 0.0,
+        ),
+        spent_usd=round(deps.meter.run_usd, 6),
+        cap_usd=deps.meter.caps.run_usd,
+        last_node=str(last.get("node") or ""),
+        llm_calls=int(deps.meter.llm_calls),
+        evidence=int(last.get("evidence") or 0),
+    )

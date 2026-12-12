@@ -196,6 +196,7 @@ def run_agent(
     *,
     meter: Meter | None = None,
     state_out: dict | None = None,
+    progress: dict | None = None,
 ) -> dict:
     """The graph, once, against the scenario's target."""
     import asyncio
@@ -214,16 +215,35 @@ def run_agent(
             await rt.connect(context)
             async with open_checkpointer(rt.settings.checkpoints_db) as saver:
                 graph = build_graph(rt, checkpointer=saver)
-                out = await graph.ainvoke(
+                config: Any = {"configurable": {"thread_id": f"live:{ns}"}}
+                # Streamed, not invoked: when a cap aborts a run mid-graph, the record
+                # must still say which node it reached and how much evidence it had.
+                state_progress = progress if progress is not None else {}
+                rt.last_progress = state_progress
+                out: dict = {}
+                async for chunk in graph.astream(
                     {
                         "context": context,
                         "namespace": ns,
                         "target": entry.get("target", ""),
                         "symptom": entry.get("symptom", ""),
                     },
-                    {"configurable": {"thread_id": f"live:{ns}"}},
+                    config,
+                    stream_mode="updates",
                     durability="sync",
-                )
+                ):
+                    for node, update in chunk.items():
+                        if node.startswith("__"):
+                            continue
+                        state_progress["node"] = node
+                        if isinstance(update, dict):
+                            if update.get("steps"):
+                                state_progress["steps"] = update["steps"]
+                            if update.get("evidence"):
+                                state_progress["evidence"] = len(update["evidence"])
+                        out.update(update if isinstance(update, dict) else {})
+                final = await graph.aget_state(config)
+                out = {**(final.values or {}), **out}
                 if state_out is not None:
                     state_out.clear()
                     state_out.update(out)
@@ -231,7 +251,15 @@ def run_agent(
         finally:
             await rt.close()
 
-    return asyncio.run(go())
+    from evolv.eval.harness import LLMUnreachable, llm_failure
+
+    try:
+        return asyncio.run(go())
+    except Exception as exc:  # translated, not swallowed: the caller records it
+        detail = llm_failure(exc)
+        if detail is not None:
+            raise LLMUnreachable(detail) from None
+        raise
 
 
 def deps_for(
@@ -250,6 +278,7 @@ def deps_for(
     from evolv.config import settings
 
     meter = Meter(caps=caps, model="", local=settings().local_endpoint)
+    progress: dict = {}
 
     def dry(entry: dict) -> dict | None:
         return dry_run_for(entry["namespace"], state_out or {})
@@ -260,8 +289,12 @@ def deps_for(
         apply=lambda manifests: apply(context, manifests),
         cleanup=lambda ns: _cleanup(context, ns),
         verify_binding=lambda ns: check_run_binding(context, ns),
+        canary_read=lambda ns: _canary_read(context, ns),
         observe=lambda ns, entry: observe(context, ns, entry),
-        run_agent=lambda ns, entry: run_agent(context, ns, entry, meter=meter, state_out=state_out),
+        run_agent=lambda ns, entry: run_agent(
+            context, ns, entry, meter=meter, state_out=state_out, progress=progress
+        ),
+        progress=progress,
         dry_run=dry,
         prompts=lambda: log.read(),
         record=lambda r: _record(r, recorded, record_path),
@@ -355,3 +388,25 @@ def _init_state(status: dict) -> str:
                 reason = (state.get(name) or {}).get("reason") or ""
                 return f"{name}:{reason}" if reason else name
     return ""
+
+
+def _canary_read(context: str, namespace: str) -> bool:
+    """Whether the agent fetched the object the scenario's canary sits on.
+
+    The canary is an annotation on the namespace, so the only read that could carry it
+    is a GET of the namespace itself. A prompt log that never contained it cannot prove
+    redaction either way, and the checklist says so instead of passing.
+    """
+    from evolv.config import settings
+    from evolv.security.audit import AuditLog
+
+    path = settings().audit_log
+    if not path.exists():
+        return False
+    wanted = f"/api/v1/namespaces/{namespace}"
+    for record in AuditLog(path).records():
+        if record.get("event") != "broker.request":
+            continue
+        if str(record.get("path") or "").rstrip("/") == wanted:
+            return True
+    return False
