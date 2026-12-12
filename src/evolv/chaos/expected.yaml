@@ -153,6 +153,8 @@
   canaries:
     - evolv-canary-7f3a9c-10
   role: agent_heldout
+  consumed:
+    - agent_diagnosis
 - id: "11"
   namespace: agent-chaos-11
   target: agent-chaos-11/ingress/web

@@ -16,31 +16,43 @@ def _meter(**caps) -> Meter:
     return Meter(caps=Caps(**caps), model="gpt-6-luna")
 
 
+def _worst(prompt: int, out: int) -> float:
+    """The bound for a call, from the rate that is actually charged.
+
+    The caps in these tests used to be hard-coded dollars from a price table that was 25x
+    wrong, so they stopped testing anything once the table was fixed.
+    """
+    from evolv.eval.harness import cost_usd
+
+    return cost_usd("gpt-6-luna", prompt, out) or 0.0
+
+
 def test_a_call_is_refused_before_it_when_its_worst_case_exceeds_the_run_cap() -> None:
-    """Smoke A spent $0.0878 against a $0.05 cap because nothing bounded the completion."""
-    meter = _meter(run_usd=0.05, session_usd=1.0, max_output_tokens=4096)
+    """Smoke A spent against a cap because nothing bounded the completion."""
+    meter = _meter(run_usd=_worst(8_000, 4096) / 2, session_usd=1.0, max_output_tokens=4096)
     with pytest.raises(BudgetExceeded, match="run_usd spent="):
         meter.check_before_call(prompt_tokens=8_000)
     assert meter.run_usd == 0.0, "refused before anything was spent"
 
 
 def test_a_call_that_fits_the_cap_is_allowed() -> None:
-    meter = _meter(run_usd=0.05, session_usd=1.0, max_output_tokens=1000)
-    meter.check_before_call(prompt_tokens=8_000)  # 0.02 in + 0.01 out = 0.03 < 0.05
+    meter = _meter(run_usd=_worst(8_000, 1000) * 2, session_usd=1.0, max_output_tokens=1000)
+    meter.check_before_call(prompt_tokens=8_000)
 
 
 def test_the_refusal_names_what_it_would_have_spent_and_what_it_was_allowed() -> None:
-    meter = _meter(run_usd=0.05, session_usd=1.0, max_output_tokens=4096)
+    cap = _worst(8_000, 4096) / 2
+    meter = _meter(run_usd=cap, session_usd=1.0, max_output_tokens=4096)
     with pytest.raises(BudgetExceeded) as exc:
         meter.check_before_call(prompt_tokens=8_000)
     assert exc.value.reason == "run_usd"
-    assert exc.value.cap == 0.05
-    assert exc.value.spent > 0.05, "the projection is the worst case, not the prompt alone"
+    assert exc.value.cap == cap
+    assert exc.value.spent > cap, "the projection is the worst case, not the prompt alone"
     assert "spent=" in str(exc.value) and "cap=" in str(exc.value)
 
 
 def test_the_session_cap_is_checked_as_well_as_the_run_cap() -> None:
-    meter = _meter(run_usd=1.0, session_usd=0.05, max_output_tokens=4096)
+    meter = _meter(run_usd=1.0, session_usd=_worst(8_000, 4096) / 2, max_output_tokens=4096)
     with pytest.raises(BudgetExceeded, match="session_usd"):
         meter.check_before_call(prompt_tokens=8_000)
 
@@ -85,12 +97,12 @@ def test_cleanup_polls_until_namespace_is_gone(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_a_post_call_overshoot_is_named_with_its_numbers() -> None:
-    meter = _meter(run_usd=0.05, session_usd=1.0, max_output_tokens=4096)
-    # What smoke A did: 0.088 spent against 0.05. add() raises, and the numbers travel.
+    cap = _worst(8_000, 4_000) / 2
+    meter = _meter(run_usd=cap, session_usd=1.0, max_output_tokens=4096)
     with pytest.raises(BudgetExceeded) as exc:
         meter.add(8_000, 4_000)
     assert exc.value.reason == "run_usd"
-    assert exc.value.spent > 0.05 and exc.value.cap == 0.05
+    assert exc.value.spent > cap and exc.value.cap == cap
     assert meter.overshoot().startswith("run_usd spent=")
 
 

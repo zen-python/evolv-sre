@@ -151,10 +151,10 @@ def test_an_existing_namespace_refuses_the_session():
 def test_the_plan_says_where_the_price_came_from_and_when():
     known = _plan(model="gpt-6-luna").pricing
     assert known.startswith("known (") and "as of " in known
-    assert "$2.5/M in" in known
+    assert "$0.1/M in" in known and "$0.5/M out" in known
     unknown = _plan(model="some-alias")
-    assert unknown.pricing.startswith("fallback (") and "as of " in unknown.pricing
-    assert "pricing      fallback" in "\n".join(unknown.lines())
+    assert unknown.pricing.startswith("unknown"), unknown.pricing
+    assert "no money cap can be enforced" in unknown.pricing
 
 
 def test_a_run_prints_the_checklist_and_the_report(monkeypatch, tmp_path):

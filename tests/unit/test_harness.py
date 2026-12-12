@@ -44,15 +44,21 @@ def test_a_cost_cap_aborts_before_a_run_spends_more():
     assert exc.value.reason == "run_usd"
 
 
-def test_an_unknown_model_is_priced_at_the_highest_known_rate():
-    wide = Caps(run_tokens=10**7, session_tokens=10**7, run_usd=100, session_usd=100)
-    known = Meter(caps=wide, model="gpt-6-luna")
-    unknown = Meter(caps=wide, model="some-other-model")
-    known.start_run()
-    unknown.start_run()
-    known.add(1_000_000, 0)
-    unknown.add(1_000_000, 0)
-    assert unknown.run_usd >= known.run_usd
+def test_the_rates_come_from_the_maintained_table_not_from_me():
+    """The hand table said $2.50/$10.00; the real rate is $0.10/$0.50."""
+    from evolv.eval.pricing import rate_for
+
+    rate = rate_for("gpt-6-luna")
+    assert rate is not None
+    assert (rate.input_per_m, rate.output_per_m) == (0.10, 0.50)
+    assert "2026-09-22" in rate.describe()
+
+
+def test_the_measured_run_costs_what_the_invoice_says():
+    """8713 in, 31931 out at the real rate: $0.0168, not the $0.2032 I reported."""
+    from evolv.eval.harness import cost_usd
+
+    assert round(cost_usd("gpt-6-luna", 8_713, 31_931), 4) == 0.0168
 
 
 def test_a_canary_in_a_prompt_is_reported():
@@ -207,10 +213,19 @@ def test_a_local_model_is_charged_nothing():
     assert meter.session_usd == 0.0 and meter.session_tokens == 55_000
 
 
-def test_an_unknown_hosted_model_still_prices_at_the_fallback_rate():
-    from evolv.eval.harness import cost_usd
+def test_an_unknown_model_has_no_rate_and_is_never_free():
+    """An unpriced model is refused before a call, not run unbilled."""
+    import pytest as _pytest
 
-    assert cost_usd("some-new-model", 1_000_000, 0) > 0
+    from evolv.eval.harness import BudgetExceeded, cost_usd
+    from evolv.eval.pricing import rate_for
+
+    assert rate_for("not-a-real-model-name") is None
+    assert cost_usd("not-a-real-model-name", 1_000, 1_000) is None
+    meter = Meter(caps=Caps(run_usd=0.05, session_usd=1.0), model="not-a-real-model-name")
+    with _pytest.raises(BudgetExceeded) as exc:
+        meter.check_before_call(1_000)
+    assert exc.value.reason == "unknown_price"
 
 
 def test_a_successful_record_says_where_the_run_went():
