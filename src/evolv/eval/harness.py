@@ -78,6 +78,19 @@ class LLMUnreachable(RuntimeError):
         super().__init__(detail)
 
 
+class OutputTruncated(RuntimeError):
+    """The model hit its completion limit, so its answer is incomplete.
+
+    This is not retried automatically: a retry spends the same money to be cut off at the
+    same place, and a half-written patch or plan is worse than a recorded failure.
+    """
+
+    def __init__(self, key: str, allowance: int) -> None:
+        self.key = key
+        self.allowance = allowance
+        super().__init__(f"{key}: finish_reason was length at max_completion_tokens={allowance}")
+
+
 class BudgetExceeded(RuntimeError):
     """A hard cap was hit, with the numbers that say by how much.
 
@@ -159,17 +172,26 @@ class Meter(RuntimeMeter):
         self.by_node = {}
         self.requests = 0
 
-    def record_call(self, node: str, prompt_tokens: int, completion_tokens: int) -> None:
-        """Keep what one call cost and where it came from."""
+    def record_call(
+        self, node: str, prompt_tokens: int, completion_tokens: int, reasoning_tokens: int = 0
+    ) -> None:
+        """Keep what one call cost, where it came from, and how much of it was thinking."""
         self.calls.append(
-            {"node": node, "prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens}
+            {
+                "node": node,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "reasoning_tokens": reasoning_tokens,
+            }
         )
         entry = self.by_node.setdefault(
-            node or "-", {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
+            node or "-",
+            {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "reasoning_tokens": 0},
         )
         entry["calls"] += 1
         entry["prompt_tokens"] += prompt_tokens
         entry["completion_tokens"] += completion_tokens
+        entry["reasoning_tokens"] += reasoning_tokens
 
     def check_before_call(
         self, prompt_tokens: int = 0, max_output_tokens: int | None = None

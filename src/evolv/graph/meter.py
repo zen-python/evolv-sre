@@ -35,6 +35,8 @@ class Meter:
     tokens_estimated: bool = True
     # The last completion hit its token limit, so its answer is incomplete.
     output_truncated: bool = False
+    # Thinking is not free: on a reasoning model it is most of the completion.
+    reasoning_tokens: int = 0
     model: str = ""  # for pricing, set by the session that caps the cost
     _usd: float = 0.0  # cost accounting, filled by a session that prices calls
     started_at: float = 0.0
@@ -53,6 +55,12 @@ class Meter:
         writing is incomplete. Recording that is the difference between "the model was
         wrong" and "the model was not allowed to finish".
         """
+        details = (getattr(response, "usage_metadata", None) or {}).get(
+            "output_token_details"
+        ) or {}
+        reasoning = details.get("reasoning")
+        if isinstance(reasoning, int):
+            self.reasoning_tokens += reasoning
         meta = getattr(response, "response_metadata", None) or {}
         if str(meta.get("finish_reason") or "").lower() == "length":
             self.output_truncated = True
@@ -101,6 +109,7 @@ class Meter:
             "completion_tokens": self.completion_tokens,
             "tokens_estimated": self.tokens_estimated,
             "output_truncated": self.output_truncated,
+            "reasoning_tokens": self.reasoning_tokens,
             "started_at": self.started_at,
             **self.limits,
         }

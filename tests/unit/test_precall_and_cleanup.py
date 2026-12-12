@@ -156,6 +156,7 @@ def test_each_call_is_recorded_with_the_node_that_made_it() -> None:
         "calls": 2,
         "prompt_tokens": 15_000,
         "completion_tokens": 750,
+        "reasoning_tokens": 0,
     }
     assert meter.by_node["triage_and_plan"]["calls"] == 1
 
@@ -182,7 +183,12 @@ def test_the_record_carries_the_calls_and_the_breakdown() -> None:
     record = run_scenario("02", 1, meter=meter, run=run, cleanup=lambda: None)
     assert isinstance(record, RunRecord)
     assert record.calls == [
-        {"node": "triage_and_plan", "prompt_tokens": 6_000, "completion_tokens": 300}
+        {
+            "node": "triage_and_plan",
+            "prompt_tokens": 6_000,
+            "completion_tokens": 300,
+            "reasoning_tokens": 0,
+        }
     ]
     assert record.by_node["triage_and_plan"]["prompt_tokens"] == 6_000
     assert record.llm_calls >= 1

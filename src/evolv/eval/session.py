@@ -16,6 +16,7 @@ from evolv.eval.harness import (
     BudgetExceeded,
     LLMUnreachable,
     Meter,
+    OutputTruncated,
     RunRecord,
     run_scenario,
 )
@@ -149,6 +150,36 @@ def run_session(
                         cleanup=lambda ns=ns: deps.cleanup(ns),
                         progress=deps.progress,
                     )
+                except OutputTruncated as exc:
+                    # Not retried: the same allowance cuts the answer off in the same place.
+                    progress = deps.progress
+                    record = RunRecord(
+                        scenario=sid,
+                        attempt=attempt,
+                        model=deps.meter.model,
+                        tokens=deps.meter.run_tokens,
+                        usd=round(deps.meter.run_usd, 6),
+                        steps=int(progress.get("steps") or 0),
+                        status="failed",
+                        category="output_truncated",
+                        spent_usd=round(deps.meter.run_usd, 6),
+                        cap_usd=deps.meter.caps.run_usd,
+                        last_node=str(progress.get("node") or ""),
+                        llm_calls=int(deps.meter.llm_calls),
+                        requests=int(deps.meter.requests),
+                        retries=int(deps.meter.retries),
+                        calls=list(deps.meter.calls),
+                        by_node=dict(deps.meter.by_node),
+                        output_truncated=True,
+                        error=str(exc),
+                    )
+                    deps.record(record)
+                    result.records.append(record)
+                    result.aborted = "output_truncated"
+                    result.checks = _checks(
+                        deps, record, observed, entry, ns, caps_usd, canaries, canary_scan
+                    )
+                    return result
                 except LLMUnreachable as exc:
                     # A recorded outcome: one line, no traceback, cleanup already done.
                     progress = deps.progress

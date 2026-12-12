@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     # that costs real input tokens, so the number is explicit and the transport
     # checks the cap before every one of them.
     max_retries: int = 4
+    # The fallback effort; graph/limits.py sets one per kind of call.
+    reasoning_effort: str = "medium"
     # Characters-per-token of 4 undercounts JSON and non-English text, so the
     # pre-call estimate is scaled before it is priced.
     token_safety_factor: float = 1.3
