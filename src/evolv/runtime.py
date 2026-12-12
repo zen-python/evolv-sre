@@ -29,6 +29,15 @@ from evolv.tools.manifest import ToolRegistry
 from evolv.tools.mcp_client import BaselineTools, McpServerConfig, McpUnavailable
 
 
+class BrokerDenied(RuntimeError):
+    """The broker refused the request. Never a crash: a denial to be reported."""
+
+    def __init__(self, path: str, reason: str) -> None:
+        self.path = path
+        self.reason = reason
+        super().__init__(f"denied {path}: {reason}")
+
+
 @dataclass
 class Runtime:
     context: str
@@ -130,6 +139,10 @@ class Runtime:
             raise RuntimeError("broker not connected")
         status, _, body = await self.broker.handle("GET", path, {}, b"")
         if status >= 300:
+            if status == 403:
+                # The broker refused: that is the zero-mutation guarantee working, not a
+                # crash. It must read as a denial in the report, not as an error.
+                raise BrokerDenied(path, body[:200].decode("utf-8", "replace"))
             raise RuntimeError(f"broker {status}: {body[:200]!r}")
         return json.loads(body or b"{}")
 

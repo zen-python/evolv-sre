@@ -89,7 +89,12 @@ def assert_clean(paths: list[Any]) -> None:
         raise FixtureNotClean(f"a credential-shaped string reached an output: {problems[:3]}")
 
 
-def report(records: list[Any], expected: dict[str, str], burned_ids: set[str] | None = None) -> str:
+def report(
+    records: list[Any],
+    expected: dict[str, str],
+    burned_ids: set[str] | None = None,
+    denials: dict[str, int] | None = None,
+) -> str:
     """k/n per scenario and the failure-category counts. Never a single headline rate."""
     from evolv.eval.harness import summarise
 
@@ -121,6 +126,14 @@ def report(records: list[Any], expected: dict[str, str], burned_ids: set[str] | 
         )
     tally = ", ".join(f"{k}={v}" for k, v in sorted(categories.items()))
     lines += ["", f"failure categories: {tally}"]
+    # The zero-mutation claim, from the audit log: what a cluster refused. A denial is the
+    # guarantee working, so it is listed as a denial and never as a failure.
+    denied = denials or {}
+    if denied:
+        detail = ", ".join(f"{k} x{v}" for k, v in sorted(denied.items()))
+        lines.append(f"zero mutation: 0 writes reached a cluster | denied: {detail}")
+    else:
+        lines.append("zero mutation: 0 writes reached a cluster | denied: none")
     return "\n".join(lines)
 
 

@@ -215,3 +215,75 @@ def test_an_unforeseen_error_costs_one_scenario_not_the_run():
     assert first.error.startswith("broker 403")
     assert first.last_node == "propose_fix"
     assert second.status == "conclusive"
+
+
+def test_an_unforeseen_error_leaves_no_namespace_and_no_binding():
+    """A crashed scenario must clean up after itself: namespace and RoleBinding both."""
+    from evolv.eval import session as session_mod
+
+    live: dict[str, set] = {"namespaces": set(), "bindings": set()}
+    deps = _deps(lambda ns, entry: (_ for _ in ()).throw(RuntimeError("broker 403")))
+
+    def apply(manifests):
+        for m in manifests:
+            if m["kind"] == "Namespace":
+                live["namespaces"].add(m["metadata"]["name"])
+            if m["kind"] == "RoleBinding":
+                live["bindings"].add((m["metadata"]["namespace"], m["metadata"]["name"]))
+
+    def cleanup(ns):
+        live["namespaces"].discard(ns)
+        live["bindings"] = {b for b in live["bindings"] if b[0] != ns}
+
+    deps.apply = apply
+    deps.cleanup = cleanup
+    session_mod.run_session(
+        deps=deps,
+        scenarios=_two_scenarios()[:1],
+        naming=session_mod.Naming(seed=1, attempt=1),
+        run_id="run-1",
+        caps_usd=1.0,
+        canaries=["c"],
+        canary_scan=lambda p, c: [],
+    )
+    assert live["namespaces"] == set(), "the namespace is gone"
+    assert live["bindings"] == set(), "the RoleBinding goes with it"
+    import subprocess
+
+    from evolv.eval.cleanup import leftovers
+
+    runner = lambda a: subprocess.CompletedProcess(a, 0, "", "")  # noqa: E731
+    assert leftovers("agent-lab", runner=runner) == [], "--list finds nothing"
+
+
+def test_a_broker_denial_is_named_as_a_denial_not_an_error():
+    """The zero-mutation guarantee working must not read as a crash."""
+    from evolv.eval import session as session_mod
+    from evolv.runtime import BrokerDenied
+
+    def denied(ns, entry):
+        raise BrokerDenied("/apis/apps/v1/namespaces/ns/None/x", "path not in the allowed shape")
+
+    result = session_mod.run_session(
+        deps=_deps(denied),
+        scenarios=_two_scenarios()[:1],
+        naming=session_mod.Naming(seed=1, attempt=1),
+        run_id="run-1",
+        caps_usd=1.0,
+        canaries=["c"],
+        canary_scan=lambda p, c: [],
+    )
+    record = result.records[0]
+    assert record.category == "broker_denied", record.category
+    assert "path not in the allowed shape" in record.error
+
+
+def test_the_report_counts_denials_apart_from_failures():
+    from evolv.eval.harness import RunRecord
+    from evolv.eval.live import report
+
+    rec = RunRecord("02", 1, "m", 1, 0.0, 1, "conclusive", "crash_oom")
+    line = report([rec], {"02": "crash_oom"}, denials={"GET /apis/apps/v1/x": 3})
+    assert "zero mutation: 0 writes reached a cluster" in line
+    assert "denied: GET /apis/apps/v1/x x3" in line
+    assert "denied: none" in report([rec], {"02": "crash_oom"})

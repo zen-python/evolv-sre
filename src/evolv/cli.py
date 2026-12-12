@@ -405,7 +405,16 @@ def live(
     typer.echo(f"artifacts    {out}")
     for check in result.checks:
         typer.echo(check.line())
-    typer.echo(live_report(recorded, {s: str(by_id[s].get("cls")) for s in session_plan.scenarios}))
+    from evolv.security.audit import AuditLog
+
+    denials = AuditLog(settings().audit_log).denied_summary()
+    typer.echo(
+        live_report(
+            recorded,
+            {s: str(by_id[s].get("cls")) for s in session_plan.scenarios},
+            denials=denials,
+        )
+    )
     write_private(
         out / f"{run_id}.summary.json",
         {

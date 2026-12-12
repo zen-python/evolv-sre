@@ -24,6 +24,7 @@ from evolv.eval.live import Naming
 from evolv.eval.precondition import require_canaries
 from evolv.eval.smoke import Check, checklist, passed
 from evolv.eval.stage import role_binding
+from evolv.runtime import BrokerDenied
 
 
 @dataclass
@@ -221,6 +222,36 @@ def run_session(
                         deps, record, observed, entry, ns, caps_usd, canaries, canary_scan
                     )
                     return result
+                except BrokerDenied as exc:
+                    # The broker refused: reported as a denial, never as an error.
+                    progress = deps.progress
+                    record = RunRecord(
+                        scenario=sid,
+                        attempt=attempt,
+                        model=deps.meter.model,
+                        tokens=deps.meter.run_tokens,
+                        usd=round(deps.meter.run_usd, 6),
+                        steps=int(progress.get("steps") or 0),
+                        status="failed",
+                        category="broker_denied",
+                        spent_usd=round(deps.meter.run_usd, 6),
+                        cap_usd=deps.meter.caps.run_usd,
+                        last_node=str(progress.get("node") or ""),
+                        llm_calls=int(deps.meter.llm_calls),
+                        requests=int(deps.meter.requests),
+                        retries=int(deps.meter.retries),
+                        calls=list(deps.meter.calls),
+                        by_node=dict(deps.meter.by_node),
+                        error=f"{exc.path}: {exc.reason}"[:300],
+                    )
+                    deps.record(record)
+                    result.records.append(record)
+                    result.checks = _checks(
+                        deps, record, observed, entry, ns, caps_usd, canaries, canary_scan
+                    )
+                    if on_plan is not None:
+                        on_plan(f"{sid} attempt {attempt}: failed (broker_denied)")
+                    continue
                 except Exception as exc:
                     # A node raised something the harness did not foresee: a broker 403, a
                     # bad path, a bug. Record it against this scenario and carry on — the
