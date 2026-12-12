@@ -30,6 +30,20 @@ PRICES: dict[str, tuple[float, float]] = {
     "gpt-6-luna": (2.5, 10.0),
 }
 DEFAULT_PRICE = (5.0, 15.0)
+# When the table above was last checked. A price is a fact with a date, and a run
+# whose cost matters should say which date it trusted.
+PRICES_AS_OF = "2026-03-01"
+
+
+def pricing_note(model: str, local: bool = False) -> str:
+    """Where the price came from, in one phrase a plan line can carry."""
+    if local:
+        return "local (free)"
+    if model in PRICES:
+        inp, out = PRICES[model]
+        return f"known (${inp:g}/M in, ${out:g}/M out, as of {PRICES_AS_OF})"
+    inp, out = DEFAULT_PRICE
+    return f"fallback (${inp:g}/M in, ${out:g}/M out, as of {PRICES_AS_OF})"
 
 
 # Which scenarios may be tuned on comes from the ground truth, not from a second list

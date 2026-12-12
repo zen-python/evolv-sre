@@ -113,3 +113,25 @@ def report(records: list[Any], expected: dict[str, str], burned_ids: set[str] | 
     tally = ", ".join(f"{k}={v}" for k, v in sorted(categories.items()))
     lines += ["", f"failure categories: {tally}"]
     return "\n".join(lines)
+
+
+def tree_state(repo: str | None = None) -> tuple[str, bool]:
+    """The commit and whether the working tree has uncommitted changes.
+
+    A run against a dirty tree cannot be reproduced from the commit it reports, so the
+    plan says so and the runner refuses: an unreproducible live result is worse than none.
+    """
+    import subprocess
+
+    def _git(*args: str) -> str:
+        try:
+            proc = subprocess.run(
+                ["git", *args], cwd=repo, capture_output=True, text=True, check=False
+            )
+        except OSError:
+            return ""
+        return (proc.stdout or "").strip() if proc.returncode == 0 else ""
+
+    commit = _git("rev-parse", "HEAD") or "unknown"
+    status = _git("status", "--porcelain")
+    return commit, bool(status)

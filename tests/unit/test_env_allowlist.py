@@ -125,6 +125,7 @@ def test_no_value_appears_in_a_plan_line(monkeypatch):
             runs=1,
             seed=1,
             model="m",
+            allow_dirty=True,
         ).lines()
     )
     assert "sk-planted-value" not in text

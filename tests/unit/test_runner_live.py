@@ -17,6 +17,14 @@ from evolv.eval.runner_live import (
 CAPS = Caps(run_tokens=40_000, run_usd=0.05, session_tokens=200_000, session_usd=1.0)
 
 
+@pytest.fixture(autouse=True)
+def _clean_tree(monkeypatch):
+    """A live run refuses a dirty tree; these tests are about everything else."""
+    import evolv.eval.runner_live as runner_live
+
+    monkeypatch.setattr(runner_live, "tree_state", lambda repo=None: ("deadbeef", False))
+
+
 def _plan(**kw):
     args = dict(
         context="agent-lab",
@@ -26,6 +34,7 @@ def _plan(**kw):
         runs=1,
         seed=7,
         model="gpt-6-luna",
+        allow_dirty=True,  # the test tree is dirty; the refusal has its own test
     )
     args.update(kw)
     return make_plan(**args)
@@ -139,10 +148,12 @@ def test_an_existing_namespace_refuses_the_session():
     assert _plan(seed=42, exists=lambda ns: False).namespaces
 
 
-def test_the_plan_says_whether_the_price_is_known():
-    assert _plan(model="gpt-6-luna").pricing == "known"
+def test_the_plan_says_where_the_price_came_from_and_when():
+    known = _plan(model="gpt-6-luna").pricing
+    assert known.startswith("known (") and "as of " in known
+    assert "$2.5/M in" in known
     unknown = _plan(model="some-alias")
-    assert unknown.pricing == "fallback"
+    assert unknown.pricing.startswith("fallback (") and "as of " in unknown.pricing
     assert "pricing      fallback" in "\n".join(unknown.lines())
 
 
@@ -337,3 +348,24 @@ def test_a_local_run_still_refuses_an_unbounded_token_cap():
             model="llama3.1:8b",
             local=True,
         )
+
+
+def test_a_dirty_tree_refuses_a_live_run(monkeypatch):
+    """A result that cannot be reproduced from the commit it reports is not evidence."""
+    import evolv.eval.runner_live as runner_live
+
+    monkeypatch.setattr(runner_live, "tree_state", lambda repo=None: ("deadbeef", True))
+    with pytest.raises(Refused, match="working tree"):
+        make_plan(
+            context="agent-lab",
+            fingerprint="f",
+            scenarios=["02"],
+            caps=CAPS,
+            runs=1,
+            seed=1,
+            model="gpt-6-luna",
+        )
+
+
+def test_the_plan_says_whether_the_tree_is_dirty():
+    assert "dirty        no" in "\n".join(_plan().lines())
