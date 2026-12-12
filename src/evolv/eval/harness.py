@@ -121,12 +121,11 @@ class Caps:
 
 def cost_usd(
     model: str, prompt_tokens: int, completion_tokens: int, *, local: bool = False
-) -> float:
-    """What a call cost. A model served on this machine costs nothing to call.
+) -> float | None:
+    """What a call cost, or None when the model has no rate at all.
 
-    Pricing an unknown model at the fallback rate is right for a hosted model whose
-    price we do not know, and wrong for a local one: it would charge a free run until
-    its money cap fired, and record a spend that never happened.
+    A model served on this machine costs nothing to call. An unknown hosted model is not
+    zero: a zero would let it run unbilled, so the caller refuses the call instead.
     """
     if local:
         return 0.0
