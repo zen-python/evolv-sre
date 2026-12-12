@@ -102,6 +102,15 @@ def report(records: list[Any], expected: dict[str, str], burned_ids: set[str] | 
         for c in row["categories"]:
             categories[c] = categories.get(c, 0) + 1
         notes = []
+        # A pass says what it checked. Without a validated proposal and the scenario's
+        # predicates, it is a class-only pass and must not read as a whole one.
+        if row["passes"]:
+            fix_checked = any(
+                getattr(r, "fix", {}).get("validated") and getattr(r, "predicates", None)
+                for r in records
+                if getattr(r, "scenario", None) == sid
+            )
+            notes.append("pass: class+fix" if fix_checked else "pass: CLASS ONLY")
         if row["held_out"]:
             notes.append("held out")
         if sid in burned_ids:

@@ -149,6 +149,8 @@ def run_session(
                         run=lambda ns=ns, e=entry: deps.run_agent(ns, e),
                         cleanup=lambda ns=ns: deps.cleanup(ns),
                         progress=deps.progress,
+                        expected=entry,
+                        dry_run=deps.dry_run(entry),
                     )
                 except OutputTruncated as exc:
                     # Not retried: the same allowance cuts the answer off in the same place.

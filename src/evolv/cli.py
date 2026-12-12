@@ -408,7 +408,13 @@ def live(
     typer.echo(live_report(recorded, {s: str(by_id[s].get("cls")) for s in session_plan.scenarios}))
     write_private(
         out / f"{run_id}.summary.json",
-        {"plan": session_plan.lines(), "checks": [c.line() for c in result.checks]},
+        {
+            "plan": session_plan.lines(),
+            "checks": [c.line() for c in result.checks],
+            # The records travel with the summary: a pass is only reviewable if the fix
+            # it proposed and the dry run that judged it are in the artifact.
+            "records": [r.as_dict() for r in recorded],
+        },
     )
     raise typer.Exit(EXIT_OK if result.ok else EXIT_FAIL)
 

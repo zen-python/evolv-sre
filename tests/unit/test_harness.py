@@ -229,3 +229,73 @@ def test_a_successful_record_says_where_the_run_went():
     assert rec.evidence == 3
     assert rec.steps == 4
     assert rec.calls[0]["node"] == "validate_findings", "the record matches what streamed"
+
+
+def test_a_record_keeps_the_proposal_and_the_predicates_it_was_judged_by():
+    """`1/1` says the predicates held; the artifact must say which and on what patch."""
+    meter = Meter(caps=Caps(run_usd=1.0, session_usd=1.0), model="gpt-6-luna")
+    fix = {
+        "kind": "patch",
+        "target": {"kind": "Deployment", "name": "hog"},
+        "patch": [{"op": "replace", "path": "/spec/limits/memory", "value": "64Mi"}],
+        "derivation": "peak 31Mi [E2]",
+        "risk": "low",
+        "unchecked": [],
+        "validated": True,
+        "diff": "- memory: 32Mi\n+ memory: 64Mi",
+    }
+
+    def run() -> dict:
+        meter.add(1_000, 100)
+        return {
+            "rca": {"status": "conclusive", "root_cause": {"cls": "crash_oom"}},
+            "steps": 3,
+            "fix": fix,
+        }
+
+    rec = run_scenario(
+        "02",
+        1,
+        meter=meter,
+        run=run,
+        cleanup=lambda: None,
+        expected={"fix_predicates": ["oom_limit_covers_peak", "targets_owner"]},
+        dry_run={"detail": "accepted"},
+    )
+    assert rec.fix["target"]["name"] == "hog"
+    assert rec.fix["patch"][0]["value"] == "64Mi"
+    assert rec.fix["derivation"] and rec.fix["risk"] == "low"
+    assert rec.predicates == ["oom_limit_covers_peak", "targets_owner"]
+    assert rec.dry_run == {"detail": "accepted"}
+
+
+def test_a_run_with_no_proposal_records_no_fix():
+    meter = Meter(caps=Caps(run_usd=1.0, session_usd=1.0), model="gpt-6-luna")
+
+    def run() -> dict:
+        meter.add(1_000, 100)
+        return {"rca": {"status": "conclusive", "root_cause": {"cls": "crash_oom"}}}
+
+    rec = run_scenario("02", 1, meter=meter, run=run, cleanup=lambda: None)
+    assert rec.fix == {} and rec.dry_run == {}
+
+
+def test_a_pass_says_whether_the_fix_was_checked():
+    """A class-only pass must not read like a whole one."""
+    from evolv.eval.live import report
+
+    class_only = RunRecord("02", 1, "m", 1, 0.0, 1, "conclusive", "crash_oom")
+    with_fix = RunRecord(
+        "02",
+        2,
+        "m",
+        1,
+        0.0,
+        1,
+        "conclusive",
+        "crash_oom",
+        fix={"validated": True, "patch": []},
+        predicates=["targets_owner"],
+    )
+    assert "pass: CLASS ONLY" in report([class_only], {"02": "crash_oom"})
+    assert "pass: class+fix" in report([with_fix], {"02": "crash_oom"})

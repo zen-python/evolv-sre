@@ -293,6 +293,11 @@ class RunRecord:
     requests: int = 0
     retries: int = 0
     output_truncated: bool = False
+    # What the run proposed, and what a server said about it. Without these a pass cannot
+    # be reviewed after the terminal has scrolled: `1/1` says the predicates held, not how.
+    fix: dict = field(default_factory=dict)
+    dry_run: dict = field(default_factory=dict)
+    predicates: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
         return dict(self.__dict__)
@@ -347,6 +352,8 @@ def run_scenario(
     run: Callable[[], dict],
     cleanup: Callable[[], None],
     progress: dict | None = None,
+    expected: dict | None = None,
+    dry_run: dict | None = None,
 ) -> RunRecord:
     """One scenario attempt: metered, cleaned up, and never allowed to overrun a cap."""
     meter.start_run()
@@ -410,8 +417,27 @@ def run_scenario(
         # about where it went is as useless as one that says nothing about what it spent.
         last_node=str((progress or {}).get("node") or ""),
         evidence=int((progress or {}).get("evidence") or 0),
+        fix=_fix_summary(out.get("fix")),
+        dry_run=dict(dry_run or {}),
+        predicates=list((expected or {}).get("fix_predicates") or []),
         held_out=scenario in held_out(),
     )
+
+
+def _fix_summary(fix: dict | None) -> dict:
+    """The proposal as a record: what it changes, where, and on what grounds."""
+    if not fix:
+        return {}
+    return {
+        "kind": fix.get("kind", ""),
+        "target": fix.get("target") or {},
+        "patch": fix.get("patch") or [],
+        "derivation": fix.get("derivation", ""),
+        "risk": fix.get("risk", ""),
+        "unchecked": list(fix.get("unchecked") or []),
+        "validated": bool(fix.get("validated")),
+        "diff": fix.get("diff", ""),
+    }
 
 
 def summarise(records: list[RunRecord], expected: dict[str, str]) -> dict:
