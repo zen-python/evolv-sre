@@ -41,6 +41,9 @@ class Deps:
     meter: Meter
     precondition_timeout_s: float = 120.0
     verify_binding: Callable[[str], Any] = lambda ns: None
+    # The last node the graph reached, kept here because a record built after an abort
+    # has to say how far the run got. The runner writes it; the recorder reads it.
+    progress: dict = field(default_factory=dict)
     # Whether the object carrying the canary was actually fetched. A canary scan over a
     # log that never saw the canary passes for the wrong reason.
     canary_read: Callable[[str], bool] = lambda ns: False
@@ -147,7 +150,7 @@ def run_session(
                     )
                 except LLMUnreachable as exc:
                     # A recorded outcome: one line, no traceback, cleanup already done.
-                    progress = getattr(deps, "last_progress", None) or {}
+                    progress = deps.progress
                     record = RunRecord(
                         scenario=sid,
                         attempt=attempt,
@@ -161,6 +164,10 @@ def run_session(
                         cap_usd=deps.meter.caps.run_usd,
                         last_node=str(progress.get("node") or ""),
                         llm_calls=int(deps.meter.llm_calls),
+                        requests=int(deps.meter.requests),
+                        retries=int(deps.meter.retries),
+                        calls=list(deps.meter.calls),
+                        by_node=dict(deps.meter.by_node),
                         error=exc.detail,
                     )
                     deps.record(record)
@@ -258,7 +265,7 @@ def _aborted(sid: str, attempt: int, deps: Any, exc: Any) -> RunRecord:
     """A run the caps stopped, with the numbers and the progress it had reached."""
     from evolv.eval.harness import budget_category
 
-    last = getattr(deps, "last_progress", None) or {}
+    last = deps.progress
     return RunRecord(
         scenario=sid,
         attempt=attempt,

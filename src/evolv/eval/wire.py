@@ -196,6 +196,7 @@ def run_agent(
     *,
     meter: Meter | None = None,
     state_out: dict | None = None,
+    progress: dict | None = None,
 ) -> dict:
     """The graph, once, against the scenario's target."""
     import asyncio
@@ -217,8 +218,8 @@ def run_agent(
                 config: Any = {"configurable": {"thread_id": f"live:{ns}"}}
                 # Streamed, not invoked: when a cap aborts a run mid-graph, the record
                 # must still say which node it reached and how much evidence it had.
-                progress: dict = {}
-                rt.last_progress = progress
+                state_progress = progress if progress is not None else {}
+                rt.last_progress = state_progress
                 out: dict = {}
                 async for chunk in graph.astream(
                     {
@@ -234,12 +235,12 @@ def run_agent(
                     for node, update in chunk.items():
                         if node.startswith("__"):
                             continue
-                        progress["node"] = node
+                        state_progress["node"] = node
                         if isinstance(update, dict):
                             if update.get("steps"):
-                                progress["steps"] = update["steps"]
+                                state_progress["steps"] = update["steps"]
                             if update.get("evidence"):
-                                progress["evidence"] = len(update["evidence"])
+                                state_progress["evidence"] = len(update["evidence"])
                         out.update(update if isinstance(update, dict) else {})
                 final = await graph.aget_state(config)
                 out = {**(final.values or {}), **out}
@@ -277,6 +278,7 @@ def deps_for(
     from evolv.config import settings
 
     meter = Meter(caps=caps, model="", local=settings().local_endpoint)
+    progress: dict = {}
 
     def dry(entry: dict) -> dict | None:
         return dry_run_for(entry["namespace"], state_out or {})
@@ -289,7 +291,10 @@ def deps_for(
         verify_binding=lambda ns: check_run_binding(context, ns),
         canary_read=lambda ns: _canary_read(context, ns),
         observe=lambda ns, entry: observe(context, ns, entry),
-        run_agent=lambda ns, entry: run_agent(context, ns, entry, meter=meter, state_out=state_out),
+        run_agent=lambda ns, entry: run_agent(
+            context, ns, entry, meter=meter, state_out=state_out, progress=progress
+        ),
+        progress=progress,
         dry_run=dry,
         prompts=lambda: log.read(),
         record=lambda r: _record(r, recorded, record_path),

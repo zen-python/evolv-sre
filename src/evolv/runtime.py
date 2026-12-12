@@ -240,20 +240,23 @@ class Runtime:
         pol = self.policy.for_context(state.get("context") or self.context)
         check_egress(pol.llm_egress)
         if self._llm is None:
-            self._llm = chat_model()
+            # The session's own completion allowance, so the number the cap is checked
+            # against is the number the request carries.
+            allowance = getattr(getattr(self.meter, "caps", None), "max_output_tokens", None)
+            self._llm = chat_model(allowance)
         from langchain_core.messages import HumanMessage, SystemMessage
 
         messages = [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)]
         check_before = getattr(self.meter, "check_before_call", None)
         if check_before is not None:
-            from evolv.config import settings as _settings
-
             chars = sum(len(str(getattr(m, "content", m))) for m in messages)
             # Scaled: four characters per token is an average, and a JSON prompt with ids
             # and timestamps is denser than prose.
+            from evolv.config import settings as _settings
+
             est_prompt_tokens = int(chars / 4 * _settings().token_safety_factor)
             # The same allowance the request carries, so the bound is the real worst case.
-            check_before(est_prompt_tokens, _settings().max_output_tokens)
+            check_before(est_prompt_tokens, allowance or _settings().max_output_tokens)
         resp = await self._llm.ainvoke(messages)
         before = self.meter.snapshot()
         self.meter.llm(messages, resp)

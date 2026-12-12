@@ -118,7 +118,7 @@ def test_an_aborted_run_keeps_what_it_reached() -> None:
 
     deps = _Deps()
     deps.meter = meter
-    deps.last_progress = {"node": "validate_findings", "steps": 7, "evidence": 4}
+    deps.progress = {"node": "validate_findings", "steps": 7, "evidence": 4}
 
     exc = BudgetExceeded("run_usd", 0.088, 0.05)
     record = _aborted("02", 1, deps, exc)

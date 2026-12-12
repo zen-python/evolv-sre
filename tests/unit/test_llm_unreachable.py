@@ -57,7 +57,7 @@ def test_the_session_records_it_and_still_cleans_up(monkeypatch):
 
     class _Deps:
         meter = Meter(caps=Caps(run_usd=1.0, session_usd=1.0), model="gpt-6-luna")
-        last_progress = {"node": "triage_and_plan", "steps": 1}  # noqa: RUF012
+        progress = {"node": "triage_and_plan", "steps": 1}  # noqa: RUF012
 
         def exists(self, ns):
             return False
