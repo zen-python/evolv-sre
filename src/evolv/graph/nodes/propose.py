@@ -50,6 +50,10 @@ Patch only the paths a {cls} fix may touch. Never invent a value: cite the evide
 """
 
 
+class UnsupportedKind(ValueError):
+    """A workload kind this agent has no API path for."""
+
+
 def live_path(ref: ObjRef) -> str:
     """The API path for a typed object, as the broker allowlist expects it."""
     plural = {
@@ -64,7 +68,13 @@ def live_path(ref: ObjRef) -> str:
         "LimitRange": "limitranges",
         "HorizontalPodAutoscaler": "horizontalpodautoscalers",
         "PersistentVolumeClaim": "persistentvolumeclaims",
+        "Job": "jobs",
+        "CronJob": "cronjobs",
     }.get(ref.kind)
+    if plural is None:
+        # A kind with no table entry used to fall through to apps/v1 with a `None` in the
+        # path, which the broker refused with a 403 that killed the whole session.
+        raise UnsupportedKind(f"no API path known for kind {ref.kind!r}")
     if ref.kind in (
         "Service",
         "Endpoints",
@@ -84,6 +94,8 @@ def live_path(ref: ObjRef) -> str:
         return f"/apis/autoscaling/v2/namespaces/{ref.namespace}/{plural}/{ref.name}"
     if ref.kind in ("Ingress", "NetworkPolicy"):
         return f"/apis/networking.k8s.io/v1/namespaces/{ref.namespace}/{plural}/{ref.name}"
+    if ref.kind in ("Job", "CronJob"):
+        return f"/apis/batch/v1/namespaces/{ref.namespace}/{plural}/{ref.name}"
     return f"/apis/apps/v1/namespaces/{ref.namespace}/{plural}/{ref.name}"
 
 
@@ -269,7 +281,13 @@ def make_propose(deps: Any):
             name=chosen["name"],
             namespace=chosen.get("namespace") or ref.namespace,
         )
-        live = await deps.fetch(live_path(ref))
+        try:
+            path = live_path(ref)
+        except UnsupportedKind as exc:
+            # A Job's fix is a new manifest, not a patch of a live object: say so instead
+            # of asking the broker for a path that does not exist.
+            return {"fix": None, "fix_errors": [str(exc)], "steps": 1}
+        live = await deps.fetch(path)
         if live.get("kind") and normalize_kind(str(live["kind"])) != ref.kind:
             # The API answered with another kind: the read is not the object the
             # owner chain named, so it is not the object a fix may touch.
