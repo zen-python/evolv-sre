@@ -11,7 +11,7 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from evolv.eval.harness import Caps, cost_usd, pricing_note
+from evolv.eval.harness import Caps, pricing_note
 from evolv.eval.live import LAB, Naming, tree_state
 from evolv.eval.preflight import unrunnable
 
@@ -183,4 +183,6 @@ def parse_caps(text: str) -> Caps:
 
 def price_estimate(model: str, caps: Caps) -> float:
     """A rough upper bound: the session's token cap at the model's rates."""
-    return round(cost_usd(model, caps.session_tokens, 0), 4)
+    from evolv.eval.pricing import cost_usd
+
+    return round(cost_usd(model, caps.session_tokens, 0) or 0.0, 4)

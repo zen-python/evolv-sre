@@ -5,7 +5,7 @@ import asyncio
 import httpx
 import pytest
 
-from evolv.eval.harness import BudgetExceeded, Caps, Meter
+from evolv.eval.harness import BudgetExceeded, Caps, Meter, cost_usd
 from evolv.eval.promptlog import PromptLog, RecordingTransport
 
 
@@ -40,7 +40,12 @@ def test_a_retry_is_refused_when_the_cap_cannot_pay_for_it(tmp_path):
     """The second attempt costs input tokens again, so it is checked again."""
     log = PromptLog(tmp_path / "p.jsonl")
     meter = Meter(
-        caps=Caps(run_usd=0.02, session_usd=1.0, max_output_tokens=1500), model="gpt-6-luna"
+        caps=Caps(
+            run_usd=(cost_usd("gpt-6-luna", 6_000, 1_500) or 0.0) / 2,
+            session_usd=1.0,
+            max_output_tokens=1500,
+        ),
+        model="gpt-6-luna",
     )
     meter.add(6_000, 100)  # the first attempt's cost is already charged
     transport = RecordingTransport(_inner([200]), log, meter)

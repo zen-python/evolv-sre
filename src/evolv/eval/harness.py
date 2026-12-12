@@ -26,24 +26,20 @@ from evolv.graph.meter import Meter as RuntimeMeter
 
 # USD per million tokens, per model. A model not listed is priced at the highest known
 # rate, so an unknown model can only stop a run earlier, never spend more.
-PRICES: dict[str, tuple[float, float]] = {
-    "gpt-6-luna": (2.5, 10.0),
-}
-DEFAULT_PRICE = (5.0, 15.0)
-# When the table above was last checked. A price is a fact with a date, and a run
-# whose cost matters should say which date it trusted.
-PRICES_AS_OF = "2026-03-01"
+# Prices live in evolv.eval.pricing: genai-prices owns the table, and an override with a
+# date covers a model whose invoice disagrees with it.
 
 
 def pricing_note(model: str, local: bool = False) -> str:
     """Where the price came from, in one phrase a plan line can carry."""
+    from evolv.eval.pricing import rate_for
+
     if local:
         return "local (free)"
-    if model in PRICES:
-        inp, out = PRICES[model]
-        return f"known (${inp:g}/M in, ${out:g}/M out, as of {PRICES_AS_OF})"
-    inp, out = DEFAULT_PRICE
-    return f"fallback (${inp:g}/M in, ${out:g}/M out, as of {PRICES_AS_OF})"
+    rate = rate_for(model)
+    if rate is None:
+        return "unknown: no rate for this model, so no money cap can be enforced"
+    return f"known ({rate.describe()})"
 
 
 # Which scenarios may be tuned on comes from the ground truth, not from a second list
@@ -134,8 +130,10 @@ def cost_usd(
     """
     if local:
         return 0.0
-    inp, out = PRICES.get(model, DEFAULT_PRICE)
-    return (prompt_tokens / 1e6) * inp + (completion_tokens / 1e6) * out
+    from evolv.eval.pricing import cost_usd as priced
+
+    # None, not zero: an unknown model has no rate, and a zero would let it run unbilled.
+    return priced(model, prompt_tokens, completion_tokens)
 
 
 @dataclass
@@ -204,6 +202,8 @@ class Meter(RuntimeMeter):
         """
         out = self.caps.max_output_tokens if max_output_tokens is None else max_output_tokens
         worst_usd = cost_usd(self.model, prompt_tokens, out, local=self.local)
+        if worst_usd is None:
+            raise BudgetExceeded("unknown_price", self.run_usd, self.caps.run_usd)
         worst_tokens = prompt_tokens + out
         for reason, spent, cap, worst in (
             ("run_usd", self.run_usd, self.caps.run_usd, worst_usd),
@@ -236,7 +236,7 @@ class Meter(RuntimeMeter):
 
     def add(self, prompt_tokens: int, completion_tokens: int) -> None:
         """Charge one call against the run and the session, then check the caps."""
-        usd = cost_usd(self.model, prompt_tokens, completion_tokens, local=self.local)
+        usd = cost_usd(self.model, prompt_tokens, completion_tokens, local=self.local) or 0.0
         self.prompt_tokens += prompt_tokens
         self.completion_tokens += completion_tokens
         self.run_tokens += prompt_tokens + completion_tokens
