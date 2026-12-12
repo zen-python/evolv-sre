@@ -239,10 +239,10 @@ class Runtime:
     async def llm_json(self, prompt: str, state: dict, key: str = "") -> dict:
         pol = self.policy.for_context(state.get("context") or self.context)
         check_egress(pol.llm_egress)
+        # Read before the client is built: it is both what the request carries and what
+        # the pre-call bound prices, so it must not depend on whether the client exists.
+        allowance = getattr(getattr(self.meter, "caps", None), "max_output_tokens", None)
         if self._llm is None:
-            # The session's own completion allowance, so the number the cap is checked
-            # against is the number the request carries.
-            allowance = getattr(getattr(self.meter, "caps", None), "max_output_tokens", None)
             self._llm = chat_model(allowance)
         from langchain_core.messages import HumanMessage, SystemMessage
 
