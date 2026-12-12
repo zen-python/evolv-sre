@@ -221,6 +221,38 @@ def run_session(
                         deps, record, observed, entry, ns, caps_usd, canaries, canary_scan
                     )
                     return result
+                except Exception as exc:
+                    # A node raised something the harness did not foresee: a broker 403, a
+                    # bad path, a bug. Record it against this scenario and carry on — the
+                    # 8x1 run lost its last four scenarios to an unforeseen 403.
+                    progress = deps.progress
+                    record = RunRecord(
+                        scenario=sid,
+                        attempt=attempt,
+                        model=deps.meter.model,
+                        tokens=deps.meter.run_tokens,
+                        usd=round(deps.meter.run_usd, 6),
+                        steps=int(progress.get("steps") or 0),
+                        status="failed",
+                        category=f"error:{type(exc).__name__}",
+                        spent_usd=round(deps.meter.run_usd, 6),
+                        cap_usd=deps.meter.caps.run_usd,
+                        last_node=str(progress.get("node") or ""),
+                        llm_calls=int(deps.meter.llm_calls),
+                        requests=int(deps.meter.requests),
+                        retries=int(deps.meter.retries),
+                        calls=list(deps.meter.calls),
+                        by_node=dict(deps.meter.by_node),
+                        error=str(exc)[:300].replace("\n", " "),
+                    )
+                    deps.record(record)
+                    result.records.append(record)
+                    result.checks = _checks(
+                        deps, record, observed, entry, ns, caps_usd, canaries, canary_scan
+                    )
+                    if on_plan is not None:
+                        on_plan(f"{sid} attempt {attempt}: failed (error:{type(exc).__name__})")
+                    continue
             finally:
                 deps.cleanup(ns)  # idempotent: the second call finds nothing
             deps.record(record)

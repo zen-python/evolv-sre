@@ -72,14 +72,17 @@ def test_the_order_is_preflight_apply_observe_run_record_cleanup():
     assert result.ok
 
 
-def test_cleanup_runs_even_when_the_agent_raises():
+def test_an_agent_error_is_recorded_and_cleanup_still_runs():
+    """It used to escape and end the session: the 8x1 lost four scenarios that way."""
+
     def boom(ns, entry):
         raise RuntimeError("model down")
 
     deps, trace = _deps(run_agent=boom)
-    with pytest.raises(RuntimeError):
-        _run(deps)
+    result = _run(deps)
     assert any(t.startswith("cleanup:") for t in trace), "the namespace is removed"
+    assert result.records and result.records[0].category == "error:RuntimeError"
+    assert "model down" in result.records[0].error
 
 
 def test_a_budget_abort_ends_the_session_with_a_record():
