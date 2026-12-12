@@ -66,9 +66,11 @@ class RecordingTransport(httpx.AsyncBaseTransport):
             self.meter.note_request()
             check = getattr(self.meter, "check_before_call", None)
             if check is not None:
-                # The body is the whole request; four characters per token is the same
-                # estimate the runtime uses, so the two agree.
-                check(len(body) // 4)
+                # The body is the whole request. Four characters per token, scaled by the
+                # same safety factor the runtime uses, so the two estimates agree.
+                from evolv.config import settings
+
+                check(int(len(body) / 4 * settings().token_safety_factor))
         self.log.record(body)
         return await self.inner.handle_async_request(request)
 

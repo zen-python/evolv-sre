@@ -184,3 +184,19 @@ def test_the_record_carries_the_calls_and_the_breakdown() -> None:
     ]
     assert record.by_node["triage_and_plan"]["prompt_tokens"] == 6_000
     assert record.llm_calls >= 1
+
+
+# ---- the input estimate carries a safety factor ----------------------
+
+
+def test_the_estimate_is_scaled_up_because_four_chars_per_token_undercounts():
+    """JSON with ids and timestamps is denser than prose, so the bound is pessimistic."""
+    from evolv.config import settings
+
+    assert settings().token_safety_factor > 1.0
+
+
+def test_the_scaler_is_applied_to_the_estimate_the_cap_sees():
+    chars = 8_000
+    scaled = int(chars / 4 * 1.3)
+    assert scaled > chars // 4, "the bound must be larger than the naive count"

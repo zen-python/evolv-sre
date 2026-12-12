@@ -246,10 +246,13 @@ class Runtime:
         messages = [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)]
         check_before = getattr(self.meter, "check_before_call", None)
         if check_before is not None:
-            est_prompt_tokens = sum(len(str(getattr(m, "content", m))) for m in messages) // 4
-            # The same allowance the request carries, so the bound is the real worst case.
             from evolv.config import settings as _settings
 
+            chars = sum(len(str(getattr(m, "content", m))) for m in messages)
+            # Scaled: four characters per token is an average, and a JSON prompt with ids
+            # and timestamps is denser than prose.
+            est_prompt_tokens = int(chars / 4 * _settings().token_safety_factor)
+            # The same allowance the request carries, so the bound is the real worst case.
             check_before(est_prompt_tokens, _settings().max_output_tokens)
         resp = await self._llm.ainvoke(messages)
         before = self.meter.snapshot()

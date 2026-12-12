@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     # that costs real input tokens, so the number is explicit and the transport
     # checks the cap before every one of them.
     max_retries: int = 4
+    # Characters-per-token of 4 undercounts JSON and non-English text, so the
+    # pre-call estimate is scaled before it is priced.
+    token_safety_factor: float = 1.3
     checkpoint_retention_days: int = 30
     sandbox_wall_clock_s: int = 15
     sandbox_memory_mb: int = 256
