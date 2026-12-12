@@ -256,6 +256,7 @@ class RunRecord:
     error: str = ""
     requests: int = 0
     retries: int = 0
+    output_truncated: bool = False
 
     def as_dict(self) -> dict:
         return dict(self.__dict__)
@@ -353,6 +354,7 @@ def run_scenario(
         by_node=dict(meter.by_node),
         requests=int(meter.requests),
         retries=int(meter.retries),
+        output_truncated=bool(getattr(meter, "output_truncated", False)),
         held_out=scenario in held_out(),
     )
 

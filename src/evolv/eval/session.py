@@ -229,6 +229,7 @@ def _checks(
         overshoot=deps.meter.overshoot(),
         run_spent_usd=deps.meter.run_usd,
         run_cap_usd=deps.meter.caps.run_usd,
+        output_truncated=bool(getattr(deps.meter, "output_truncated", False)),
     )
 
 

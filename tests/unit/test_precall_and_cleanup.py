@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 import pytest
 
 from evolv.eval import wire
@@ -200,3 +202,51 @@ def test_the_scaler_is_applied_to_the_estimate_the_cap_sees():
     chars = 8_000
     scaled = int(chars / 4 * 1.3)
     assert scaled > chars // 4, "the bound must be larger than the naive count"
+
+
+# ---- a cut-off answer is recorded, not mistaken for a short one ------
+
+
+def test_a_completion_that_hit_the_limit_is_flagged():
+    from evolv.graph.meter import Meter as GraphMeter
+
+    class _Resp:
+        usage_metadata: ClassVar[dict] = {"input_tokens": 10, "output_tokens": 5}
+        response_metadata: ClassVar[dict] = {"finish_reason": "length"}
+
+    meter = GraphMeter()
+    meter.llm(["x"], _Resp())
+    assert meter.output_truncated is True
+    assert meter.snapshot()["output_truncated"] is True
+
+
+def test_a_normal_completion_is_not_flagged():
+    from evolv.graph.meter import Meter as GraphMeter
+
+    class _Resp:
+        usage_metadata: ClassVar[dict] = {"input_tokens": 10, "output_tokens": 5}
+        response_metadata: ClassVar[dict] = {"finish_reason": "stop"}
+
+    meter = GraphMeter()
+    meter.llm(["x"], _Resp())
+    assert meter.output_truncated is False
+
+
+def test_the_checklist_fails_a_truncated_answer():
+    from evolv.eval.smoke import checklist, passed
+
+    checks = checklist(
+        record={"scenario": "02"},
+        prompt_log=["p"],
+        canary_problems=[],
+        canaries=["c"],
+        canary_read=True,
+        namespace_gone=True,
+        spent_usd=0.01,
+        cap_usd=1.0,
+        dry_run={"detail": "accepted"},
+        output_truncated=True,
+    )
+    assert not passed(checks)
+    line = next(c for c in checks if "cut off" in c.name)
+    assert line.state == "fail" and "finish_reason: length" in line.detail

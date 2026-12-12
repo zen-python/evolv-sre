@@ -33,6 +33,8 @@ class Meter:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     tokens_estimated: bool = True
+    # The last completion hit its token limit, so its answer is incomplete.
+    output_truncated: bool = False
     model: str = ""  # for pricing, set by the session that caps the cost
     _usd: float = 0.0  # cost accounting, filled by a session that prices calls
     started_at: float = 0.0
@@ -45,6 +47,15 @@ class Meter:
         self.events.append({"kind": "step", "node": node})
 
     def llm(self, messages: Any, response: Any) -> None:
+        """Charge one call, and notice when the model was cut off mid-answer.
+
+        `finish_reason: length` means the answer hit `max_tokens` and whatever it was
+        writing is incomplete. Recording that is the difference between "the model was
+        wrong" and "the model was not allowed to finish".
+        """
+        meta = getattr(response, "response_metadata", None) or {}
+        if str(meta.get("finish_reason") or "").lower() == "length":
+            self.output_truncated = True
         usage = getattr(response, "usage_metadata", None) or {}
         prompt = usage.get("input_tokens")
         completion = usage.get("output_tokens")
@@ -89,6 +100,7 @@ class Meter:
             "prompt_tokens": self.prompt_tokens,
             "completion_tokens": self.completion_tokens,
             "tokens_estimated": self.tokens_estimated,
+            "output_truncated": self.output_truncated,
             "started_at": self.started_at,
             **self.limits,
         }

@@ -47,6 +47,7 @@ def checklist(
     overshoot: str = "",
     run_spent_usd: float | None = None,
     run_cap_usd: float | None = None,
+    output_truncated: bool = False,
 ) -> list[Check]:
     """The five plumbing checks, in order, each with its state and what it saw."""
     if not canaries:
@@ -69,6 +70,14 @@ def checklist(
             f"{len(prompt_log)} prompt(s), {len(canaries)} canaries"
             + (f", leaked: {canary_problems[:2]}" if canary_problems else ""),
         )
+    if output_truncated:
+        truncated = Check(
+            "no answer was cut off by max_tokens",
+            "fail",
+            "finish_reason: length, so the answer is incomplete",
+        )
+    else:
+        truncated = Check("no answer was cut off by max_tokens", "ok", "")
     if overshoot:
         spend = Check("the run did not exceed its own cap", "fail", overshoot)
     else:
@@ -104,6 +113,7 @@ def checklist(
             f"${spent_usd:.4f} of ${cap_usd:.2f}",
         ),
         spend,
+        truncated,
         *(
             [
                 Check(
