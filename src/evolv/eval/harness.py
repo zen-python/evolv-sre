@@ -256,11 +256,15 @@ class Meter(RuntimeMeter):
             return f"session_tokens spent={self.tokens} cap={self.caps.session_tokens}"
         return ""
 
-    def add(self, prompt_tokens: int, completion_tokens: int) -> None:
-        """Charge one call against the run and the session, then check the caps."""
+    def charge(self, prompt_tokens: int, completion_tokens: int) -> None:
+        """Price tokens the meter has already counted, then check the caps.
+
+        Separate from `add` on purpose. `GraphMeter.llm` counts the tokens it reads from
+        the provider; counting them a second time here doubled every per-call row while
+        the money, priced once, stayed right — a record whose tokens were twice its
+        spend.
+        """
         usd = cost_usd(self.model, prompt_tokens, completion_tokens, local=self.local) or 0.0
-        self.prompt_tokens += prompt_tokens
-        self.completion_tokens += completion_tokens
         self.run_tokens += prompt_tokens + completion_tokens
         self.run_usd += usd
         self._usd += usd
@@ -272,6 +276,12 @@ class Meter(RuntimeMeter):
             raise BudgetExceeded("session_tokens", self.tokens, self.caps.session_tokens)
         if self.session_usd > self.caps.session_usd:
             raise BudgetExceeded("session_usd", self.session_usd, self.caps.session_usd)
+
+    def add(self, prompt_tokens: int, completion_tokens: int) -> None:
+        """Count and charge a call that was not made through `llm` (tests, replays)."""
+        self.prompt_tokens += prompt_tokens
+        self.completion_tokens += completion_tokens
+        self.charge(prompt_tokens, completion_tokens)
 
     @property
     def session_tokens(self) -> int:
@@ -293,7 +303,8 @@ class Meter(RuntimeMeter):
         prompt = self.prompt_tokens - before_prompt
         completion = self.completion_tokens - before_completion
         if prompt or completion:
-            self.add(prompt, completion)
+            # Counted by `super().llm`; priced here, never counted twice.
+            self.charge(prompt, completion)
 
 
 def _diagnostics(out: dict, meter: Any) -> dict:

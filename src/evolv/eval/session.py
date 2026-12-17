@@ -337,7 +337,29 @@ def _checks(
         run_spent_usd=deps.meter.run_usd,
         run_cap_usd=deps.meter.caps.run_usd,
         output_truncated=bool(getattr(deps.meter, "output_truncated", False)),
+        totals_mismatch=_totals_mismatch(record),
     )
+
+
+def _totals_mismatch(record: Any) -> str:
+    """A record whose totals disagree with its rows cannot be reconciled with a dashboard."""
+    if record is None:
+        return ""
+    rows = list(getattr(record, "calls", None) or [])
+    if not rows:
+        return ""
+    tokens = sum(
+        int(c.get("prompt_tokens") or 0) + int(c.get("completion_tokens") or 0) for c in rows
+    )
+    reasoning = sum(int(c.get("reasoning_tokens") or 0) for c in rows)
+    usd = sum(float(c.get("usd") or 0.0) for c in rows)
+    if tokens != int(record.tokens):
+        return f"tokens {record.tokens} != rows {tokens}"
+    if reasoning != int(getattr(record, "reasoning_tokens", 0)):
+        return f"reasoning {record.reasoning_tokens} != rows {reasoning}"
+    if abs(usd - float(record.usd)) > 1e-6:
+        return f"usd {record.usd} != rows {usd:.6f}"
+    return ""
 
 
 def _stage(entry: dict, ns: str, run_id: str) -> list[dict]:
