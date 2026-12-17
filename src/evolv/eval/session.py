@@ -181,11 +181,14 @@ def run_session(
                     )
                     deps.record(record)
                     result.records.append(record)
+                    # Contained, like the other per-scenario failures: the namespace is
+                    # already cleaned up and the next scenario still runs. Never retried —
+                    # the same allowance cuts the answer at the same place.
                     result.aborted = "output_truncated"
-                    result.checks = _checks(
+                    result.checks = result.checks or _checks(
                         deps, record, observed, entry, ns, caps_usd, canaries, canary_scan
                     )
-                    return result
+                    continue
                 except LLMUnreachable as exc:
                     # A recorded outcome: one line, no traceback, cleanup already done.
                     progress = deps.progress
@@ -348,6 +351,15 @@ def _totals_mismatch(record: Any) -> str:
     rows = list(getattr(record, "calls", None) or [])
     if not rows:
         return ""
+    from evolv.graph.limits import for_kind
+
+    for row in rows:
+        kind, sent = str(row.get("kind") or ""), row.get("allowance")
+        if not kind or sent is None:
+            continue
+        want = for_kind(kind).max_completion_tokens
+        if int(sent) != want:
+            return f"allowance_mismatch: {kind} sent {sent}, table says {want}"
     tokens = sum(
         int(c.get("prompt_tokens") or 0) + int(c.get("completion_tokens") or 0) for c in rows
     )

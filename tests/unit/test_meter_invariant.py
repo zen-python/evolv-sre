@@ -51,6 +51,48 @@ def test_session_totals_equal_the_sum_of_the_per_call_rows():
     assert meter.overshoot() == "", meter.overshoot()
 
 
+def test_a_call_records_the_allowance_its_kind_should_send():
+    from evolv.graph.limits import for_kind
+
+    meter = Meter(caps=Caps(run_usd=10.0, session_usd=10.0), model="gpt-6-luna")
+    meter.start_run()
+    meter.add(3_406, 8_192)
+    meter.record_call("triage_and_plan", 3_406, 8_192, kind="plan", allowance=2_048, effort="low")
+    row = meter.calls[0]
+    assert row["allowance"] == for_kind("plan").max_completion_tokens == 2_048
+    assert row["effort"] == for_kind("plan").reasoning_effort == "low"
+
+
+def test_a_request_that_disagrees_with_the_table_fails_by_name():
+    from evolv.eval.harness import RunRecord
+    from evolv.eval.session import _totals_mismatch
+
+    good = RunRecord(
+        scenario="01",
+        attempt=1,
+        model="gpt-6-luna",
+        tokens=0,
+        usd=0.0,
+        steps=1,
+        status="likely",
+        category="x",
+        calls=[{"kind": "plan", "allowance": 2_048, "prompt_tokens": 0, "completion_tokens": 0}],
+    )
+    assert _totals_mismatch(good) == ""
+    bad = RunRecord(
+        scenario="01",
+        attempt=1,
+        model="gpt-6-luna",
+        tokens=0,
+        usd=0.0,
+        steps=1,
+        status="likely",
+        category="x",
+        calls=[{"kind": "plan", "allowance": 8_192, "prompt_tokens": 0, "completion_tokens": 0}],
+    )
+    assert _totals_mismatch(bad).startswith("allowance_mismatch: plan sent 8192")
+
+
 def test_a_record_whose_totals_disagree_with_its_rows_fails_the_checklist():
     from evolv.eval.smoke import checklist, passed
 

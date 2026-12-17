@@ -181,7 +181,15 @@ class Meter(RuntimeMeter):
         self.requests = 0
 
     def record_call(
-        self, node: str, prompt_tokens: int, completion_tokens: int, reasoning_tokens: int = 0
+        self,
+        node: str,
+        prompt_tokens: int,
+        completion_tokens: int,
+        reasoning_tokens: int = 0,
+        *,
+        kind: str = "",
+        allowance: int | None = None,
+        effort: str = "",
     ) -> None:
         """Keep what one call cost, where it came from, and how much of it was thinking."""
         from evolv.eval.pricing import rate_for
@@ -202,6 +210,10 @@ class Meter(RuntimeMeter):
                 "priced_with": rate.describe() if rate else "unpriced",
                 # What the provider reported, not what this code read out of it.
                 "usage": usage,
+                # What the request asked for, so it can be checked against the table.
+                "kind": kind,
+                "allowance": allowance,
+                "effort": effort,
             }
         )
         entry = self.by_node.setdefault(
