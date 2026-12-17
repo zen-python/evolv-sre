@@ -47,3 +47,21 @@ def test_worst_case_per_call_is_the_allowance_times_the_output_rate():
     """12,000 medium tokens at the current output rate, from the one pricing table."""
     worst = cost_usd("gpt-6-luna", 0, 12_000)
     assert worst == pytest.approx(0.006), "12k at $0.50/M"
+
+
+def test_the_rca_fix_arm_changes_only_those_two_kinds():
+    from evolv.graph.limits import BY_KIND, for_kind
+
+    assert for_kind("rca", "rca-fix-8192").max_completion_tokens == 8_192
+    assert for_kind("fix", "rca-fix-8192").max_completion_tokens == 8_192
+    # Effort is unchanged from the shipped table: the arm varies room, not thinking.
+    assert for_kind("rca", "rca-fix-8192").reasoning_effort == BY_KIND["rca"].reasoning_effort
+    assert for_kind("fix", "rca-fix-8192").reasoning_effort == BY_KIND["fix"].reasoning_effort
+    # Everything else, and the default, is untouched.
+    for key in ("plan", "script", "intake", "correction"):
+        assert for_kind(key, "rca-fix-8192") is BY_KIND[key]
+        assert for_kind(key) is BY_KIND[key]
+
+
+def test_the_arm_is_accepted_by_the_cap_parser():
+    assert parse_caps("allowance_profile=rca-fix-8192").allowance_profile == "rca-fix-8192"

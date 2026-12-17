@@ -74,6 +74,26 @@ def test_the_order_is_preflight_apply_observe_run_record_cleanup():
     assert result.ok
 
 
+def test_a_truncated_scenario_does_not_end_the_session():
+    from evolv.eval.harness import OutputTruncated
+
+    seen: list[str] = []
+
+    def run_agent(ns, entry):
+        seen.append(ns)
+        if len(seen) == 1:
+            raise OutputTruncated("rca", 2_048)
+        return {"steps": 1, "rca": {"status": "likely", "root_cause": {"cls": "crash_oom"}}}
+
+    second = {**ENTRY, "id": "03", "namespace": "agent-chaos-03"}
+    deps, trace = _deps(run_agent=run_agent)
+    result = _run(deps, scenarios=[ENTRY, second])
+
+    assert len(seen) == 2, "the second scenario must still run"
+    assert [r.category for r in result.records] == ["output_truncated", "crash_oom"]
+    assert any(t.startswith("cleanup:") for t in trace), "the truncated run still cleaned up"
+
+
 def test_a_sealed_scenario_is_refused_before_preflight_or_apply():
     deps, trace = _deps()
     with pytest.raises(ValueError, match="sealed scenarios"):
