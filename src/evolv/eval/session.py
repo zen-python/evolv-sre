@@ -181,11 +181,14 @@ def run_session(
                     )
                     deps.record(record)
                     result.records.append(record)
+                    # Contained, like the other per-scenario failures: the namespace is
+                    # already cleaned up and the next scenario still runs. Never retried —
+                    # the same allowance cuts the answer at the same place.
                     result.aborted = "output_truncated"
-                    result.checks = _checks(
+                    result.checks = result.checks or _checks(
                         deps, record, observed, entry, ns, caps_usd, canaries, canary_scan
                     )
-                    return result
+                    continue
                 except LLMUnreachable as exc:
                     # A recorded outcome: one line, no traceback, cleanup already done.
                     progress = deps.progress
@@ -337,7 +340,38 @@ def _checks(
         run_spent_usd=deps.meter.run_usd,
         run_cap_usd=deps.meter.caps.run_usd,
         output_truncated=bool(getattr(deps.meter, "output_truncated", False)),
+        totals_mismatch=_totals_mismatch(record),
     )
+
+
+def _totals_mismatch(record: Any) -> str:
+    """A record whose totals disagree with its rows cannot be reconciled with a dashboard."""
+    if record is None:
+        return ""
+    rows = list(getattr(record, "calls", None) or [])
+    if not rows:
+        return ""
+    from evolv.graph.limits import for_kind
+
+    for row in rows:
+        kind, sent = str(row.get("kind") or ""), row.get("allowance")
+        if not kind or sent is None:
+            continue
+        want = for_kind(kind).max_completion_tokens
+        if int(sent) != want:
+            return f"allowance_mismatch: {kind} sent {sent}, table says {want}"
+    tokens = sum(
+        int(c.get("prompt_tokens") or 0) + int(c.get("completion_tokens") or 0) for c in rows
+    )
+    reasoning = sum(int(c.get("reasoning_tokens") or 0) for c in rows)
+    usd = sum(float(c.get("usd") or 0.0) for c in rows)
+    if tokens != int(record.tokens):
+        return f"tokens {record.tokens} != rows {tokens}"
+    if reasoning != int(getattr(record, "reasoning_tokens", 0)):
+        return f"reasoning {record.reasoning_tokens} != rows {reasoning}"
+    if abs(usd - float(record.usd)) > 1e-6:
+        return f"usd {record.usd} != rows {usd:.6f}"
+    return ""
 
 
 def _stage(entry: dict, ns: str, run_id: str) -> list[dict]:

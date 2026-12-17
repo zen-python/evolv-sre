@@ -48,6 +48,7 @@ def checklist(
     run_spent_usd: float | None = None,
     run_cap_usd: float | None = None,
     output_truncated: bool = False,
+    totals_mismatch: str = "",
 ) -> list[Check]:
     """The five plumbing checks, in order, each with its state and what it saw."""
     if not canaries:
@@ -58,10 +59,12 @@ def checklist(
         )
     elif not canary_read:
         # The scan is only evidence if the agent fetched the object the canary lives on.
+        # `n/a` let this pass as "nothing failed", which is the wrong reading: a scenario
+        # with a canary that was never read has not tested redaction at all, so it fails.
         canary = Check(
             "the prompt log carries no canary",
-            "n/a",
-            "canary object never read, so the scan proves nothing",
+            "fail",
+            "the canary-bearing object was never read, so the leak scan proves nothing",
         )
     else:
         canary = Check(
@@ -78,6 +81,13 @@ def checklist(
         )
     else:
         truncated = Check("no answer was cut off by max_tokens", "ok", "")
+    # A record whose totals disagree with its own rows cannot be reconciled against a
+    # provider dashboard, so it fails the smoke rather than passing as "close enough".
+    totals = Check(
+        "the session totals equal the sum of the per-call rows",
+        _state(not totals_mismatch),
+        totals_mismatch,
+    )
     if overshoot:
         spend = Check("the run did not exceed its own cap", "fail", overshoot)
     else:
@@ -113,6 +123,7 @@ def checklist(
             f"${spent_usd:.4f} of ${cap_usd:.2f}",
         ),
         spend,
+        totals,
         truncated,
         *(
             [

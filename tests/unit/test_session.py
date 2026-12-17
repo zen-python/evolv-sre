@@ -42,6 +42,8 @@ def _deps(**kw) -> tuple[Deps, list[str]]:
         prompts=lambda: ["a prompt"],
         record=lambda r: trace.append(f"record:{r.scenario}"),
         meter=Meter(caps=Caps(), model="gpt-6-luna"),
+        # A real run fetches the object the canary lives on; an unread canary now fails.
+        canary_read=lambda ns: True,
     )
     for k, v in kw.items():
         setattr(deps, k, v)
@@ -70,6 +72,26 @@ def test_the_order_is_preflight_apply_observe_run_record_cleanup():
     assert kinds.index("apply") < kinds.index("observe") < kinds.index("run")
     assert kinds.index("run") < kinds.index("cleanup") < kinds.index("record")
     assert result.ok
+
+
+def test_a_truncated_scenario_does_not_end_the_session():
+    from evolv.eval.harness import OutputTruncated
+
+    seen: list[str] = []
+
+    def run_agent(ns, entry):
+        seen.append(ns)
+        if len(seen) == 1:
+            raise OutputTruncated("rca", 2_048)
+        return {"steps": 1, "rca": {"status": "likely", "root_cause": {"cls": "crash_oom"}}}
+
+    second = {**ENTRY, "id": "03", "namespace": "agent-chaos-03"}
+    deps, trace = _deps(run_agent=run_agent)
+    result = _run(deps, scenarios=[ENTRY, second])
+
+    assert len(seen) == 2, "the second scenario must still run"
+    assert [r.category for r in result.records] == ["output_truncated", "crash_oom"]
+    assert any(t.startswith("cleanup:") for t in trace), "the truncated run still cleaned up"
 
 
 def test_a_sealed_scenario_is_refused_before_preflight_or_apply():
