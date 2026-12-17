@@ -86,3 +86,53 @@ def test_a_failing_mint_is_reported_not_raised(tmp_path):
 def test_the_lab_line_prints_the_version_and_every_addon():
     checks = check_lab("agent-lab", version=lambda: "v1.37.0")
     assert checks[0].name == "kubernetes" and checks[0].detail == "v1.37.0"
+
+
+def test_the_tls_line_names_context_server_and_ca(monkeypatch):
+    import ssl as _ssl
+    from contextlib import contextmanager
+
+    from evolv.eval import preflight as mod
+
+    class Info:
+        server = "https://127.0.0.1:52474"
+
+    monkeypatch.setattr(mod, "check_tls", mod.check_tls)
+    monkeypatch.setattr("evolv.cluster.get_context", lambda c, cfg: Info())
+    monkeypatch.setattr("evolv.cluster.load_kubeconfig", lambda: {})
+
+    class BadCtx:
+        def wrap_socket(self, raw, server_hostname=None):
+            raise _ssl.SSLError("certificate verify failed")
+
+    monkeypatch.setattr("evolv.cluster.tls_for", lambda context: BadCtx())
+
+    @contextmanager
+    def good(addr, timeout=None):
+        yield object()
+
+    check = mod.check_tls("agent-lab", connect=good, endpoint=("127.0.0.1", 52474))
+    assert not check.ok and "does not verify against the kubeconfig CA" in check.detail
+    assert "agent-lab 127.0.0.1:52474" in check.detail
+
+
+def test_an_unreachable_server_is_reported_as_that(monkeypatch):
+    import ssl as _ssl
+    from contextlib import contextmanager
+
+    from evolv.eval import preflight as mod
+
+    class Info:
+        server = "https://127.0.0.1:52474"
+
+    monkeypatch.setattr("evolv.cluster.get_context", lambda c, cfg: Info())
+    monkeypatch.setattr("evolv.cluster.load_kubeconfig", lambda: {})
+    monkeypatch.setattr("evolv.cluster.tls_for", lambda context: _ssl.create_default_context())
+
+    @contextmanager
+    def refused(addr, timeout=None):
+        raise OSError("connection refused")
+        yield
+
+    check = mod.check_tls("agent-lab", connect=refused, endpoint=("127.0.0.1", 52474))
+    assert not check.ok and "unreachable" in check.detail

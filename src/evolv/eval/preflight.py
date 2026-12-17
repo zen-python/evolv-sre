@@ -111,6 +111,53 @@ def classify_mint_error(exc: BaseException) -> str:
     return f"token mint failed: {text[:200]}"
 
 
+def check_tls(context: str, *, connect: Any = None, endpoint: Any = None) -> PathCheck:
+    """Name the context, the server, and whether its certificate matches the CA we hold.
+
+    A rebuilt cluster serves a new certificate. Until the context is refreshed the
+    kubeconfig still holds the old CA, and every client built from it fails TLS — the
+    mint included. Verifying here makes that the first sentence an operator reads, not a
+    `CERTIFICATE_VERIFY_FAILED` buried in a 503 twelve calls later. Read-only: it opens a
+    TLS connection and closes it.
+    """
+    import socket
+    from urllib.parse import urlparse
+
+    from evolv.cluster import get_context, load_kubeconfig, tls_for
+
+    info = get_context(context, load_kubeconfig())
+    server = str(getattr(info, "server", "") or "")
+    parsed = urlparse(server)
+    host = parsed.hostname or ""
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    if endpoint is not None:
+        host, port = endpoint
+    if not host:
+        return PathCheck("api server tls", False, "the kubeconfig has no server for this context")
+    opener = connect or socket.create_connection
+    try:
+        ctx = tls_for(context)
+        with opener((host, port), timeout=10) as raw:
+            with ctx.wrap_socket(raw, server_hostname=host):
+                pass
+    except ssl_error_types() as exc:
+        return PathCheck(
+            "api server tls",
+            False,
+            f"{context} {host}:{port} does not verify against the kubeconfig CA "
+            f"({type(exc).__name__}): the cluster was rebuilt, so refresh the context",
+        )
+    except OSError as exc:
+        return PathCheck("api server tls", False, f"{context} {host}:{port} unreachable: {exc}")
+    return PathCheck("api server tls", True, f"{context} {host}:{port} verified against its CA")
+
+
+def ssl_error_types() -> tuple[type[BaseException], ...]:
+    import ssl
+
+    return (ssl.SSLError, ssl.CertificateError)
+
+
 def check_broker_path(
     context: str,
     *,
