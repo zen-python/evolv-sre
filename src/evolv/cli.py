@@ -387,9 +387,19 @@ def live(
             typer.echo(f"  [ok] {check.describe()}")
         # What the lab is, and whether the sandbox path works at all: a rebuilt cluster
         # changes both, and a run that cannot mint a token spends its money first.
-        from evolv.eval.preflight import check_broker_path, check_lab, check_tls
+        from evolv.eval.preflight import (
+            check_broker_path,
+            check_lab,
+            check_sandbox_broker,
+            check_tls,
+        )
 
-        path_checks = [check_tls(lab), *check_lab(lab), *check_broker_path(lab)]
+        path_checks = [
+            check_tls(lab),
+            *check_lab(lab),
+            *check_broker_path(lab),
+            check_sandbox_broker(lab),
+        ]
         for path_check in path_checks:
             mark = "ok  " if path_check.ok else "FAIL"
             typer.echo(f"  [{mark}] {path_check.name}: {path_check.detail}")
@@ -464,6 +474,7 @@ def live(
             pf.check_tls(ctx),
             *pf.check_lab(ctx),
             *pf.check_broker_path(ctx),
+            pf.check_sandbox_broker(ctx),
         ]
         for chk in checks:
             if not chk.ok:

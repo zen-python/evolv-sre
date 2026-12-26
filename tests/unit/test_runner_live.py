@@ -44,6 +44,10 @@ def offline_endpoint(monkeypatch):
     )
     monkeypatch.setattr("evolv.eval.preflight.check_lab", lambda c: [])
     monkeypatch.setattr("evolv.eval.preflight.check_broker_path", lambda c: [])
+    monkeypatch.setattr(
+        "evolv.eval.preflight.check_sandbox_broker",
+        lambda c: SimpleNamespace(ok=True, name="sandbox to broker", detail="stub"),
+    )
     monkeypatch.setattr("evolv.eval.preflight.check_fingerprint", lambda *a, **k: "ok")
 
 

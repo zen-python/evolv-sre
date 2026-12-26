@@ -209,6 +209,91 @@ def ssl_error_types() -> tuple[type[BaseException], ...]:
     return (ssl.SSLError, ssl.CertificateError)
 
 
+SANDBOX_GET = """\
+import json
+from k8s_ro import get
+print(json.dumps(get("/version")))
+"""
+
+
+def classify_sandbox_broker(res: Any) -> str:
+    """Name the cause of a failed sandbox→broker GET."""
+    text = f"{getattr(res, 'stderr', '') or ''}\n{getattr(res, 'stdout', '') or ''}"
+    low = text.lower()
+    if "token unavailable" in low:
+        return "the broker could not mint a capability token for the sandbox"
+    if "bad capability token" in low:
+        return "capability token mismatch: the sandbox presented a token this broker does not know"
+    if "certificate_verify_failed" in low or "certificate verify failed" in low:
+        return "TLS failure: the broker's certificate does not match its trust store"
+    if "k8s_broker is not set" in low or "no such file or directory" in low:
+        return "broker socket absent: the sandbox has no K8S_BROKER address to reach"
+    if "no bwrap or container runtime" in low or "sandbox runtime" in low:
+        return "sandbox runtime unavailable: no bwrap or container runtime to start the sandbox"
+    if "connection refused" in low or "broker returned 503" in low or "broker down" in low:
+        return "broker down: the sandbox could not connect to the broker socket"
+    return f"sandbox GET /version failed: {text.strip()[:160]}"
+
+
+def check_sandbox_broker(
+    context: str,
+    *,
+    call: Any = None,
+    broker_addr: Any = None,
+    broker_token: str = "",
+) -> PathCheck:
+    """Start a sandbox and perform one harmless GET /version through the broker.
+
+    This is the path T1/T2 scripts take. Verifying the mint and the socket file is not
+    enough: a capability-token mismatch or a broker that refuses the sandbox only shows
+    up when a script actually calls. A failure stops before any scenario is staged.
+    """
+    import asyncio
+    import json
+    import tempfile
+    from pathlib import Path
+
+    if call is None:
+
+        def real_call(spec):
+            from evolv.sandbox.runner import run_script
+
+            with tempfile.TemporaryDirectory() as td:
+                return asyncio.run(run_script(spec, Path(td)))
+
+        call = real_call
+
+    from evolv.sandbox.runner import SandboxSpec
+
+    addr = str(broker_addr if broker_addr is not None else (Path.home() / ".evolv" / "broker.sock"))
+    spec = SandboxSpec(
+        script=SANDBOX_GET,
+        broker_addr=addr if addr.startswith("unix://") else f"unix://{addr}",
+        broker_token=broker_token,
+        tool="preflight",
+        wall_clock_s=30,
+    )
+    try:
+        res = call(spec)
+    except Exception as exc:
+        return PathCheck(
+            "sandbox to broker", False, f"sandbox could not be started: {type(exc).__name__}"
+        )
+    if int(getattr(res, "exit_code", -1)) == 0:
+        try:
+            data = json.loads(getattr(res, "stdout", "") or "{}")
+        except ValueError:
+            data = {}
+        if isinstance(data, dict) and (data.get("major") or data.get("gitVersion")):
+            return PathCheck(
+                "sandbox to broker",
+                True,
+                "GET /version inside sandbox answered "
+                f"{data.get('gitVersion') or data.get('major')}",
+            )
+    return PathCheck("sandbox to broker", False, classify_sandbox_broker(res))
+
+
 def check_broker_path(
     context: str,
     *,
