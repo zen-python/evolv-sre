@@ -287,7 +287,9 @@ def _observe_only(context: str, sid: str) -> None:
         f"{watcher.OBSERVE_TIMEOUT_S:.0f}s, then cleanup"
     )
     typer.echo("model calls   none")
-    manifests = stage(Path(manifest), namespace=namespace, run_id=run_id)
+    manifests = stage(
+        Path(manifest), namespace=namespace, run_id=run_id, canaries=entry.get("canaries")
+    )
     watcher.observe(context, namespace, run_id, manifests)
     typer.echo("cleaned up")
 

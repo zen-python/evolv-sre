@@ -42,6 +42,8 @@ class BrokerConfig:
     # httpx `verify`: an ssl.SSLContext carrying the CA and the client identity,
     # a CA bundle path, or a bare bool for the system store.
     verify: Any = True
+    # Canaries planted in this scenario, counted when the broker redacts them.
+    canaries: tuple[str, ...] = ()
 
 
 class RateLimiter:
@@ -78,6 +80,7 @@ class Broker:
         self._http: httpx.AsyncClient | None = None
         self._server: asyncio.AbstractServer | None = None
         self._tool_scopes: dict[str, list[str]] = {}
+        self.canary_hits: int = 0
 
     async def _client(self) -> httpx.AsyncClient:
         if self._http is None:
@@ -159,15 +162,30 @@ class Broker:
             self.tokens.invalidate()
         raw = resp.content[:MAX_RESPONSE_BYTES]
         ctype = resp.headers.get("content-type", "application/json")
+        payload = self._redact_response(raw, ctype)
+        return resp.status_code, ctype, payload
+
+    def _redact_response(self, raw: bytes, ctype: str) -> bytes:
+        """Redact a response and count every planted canary hit it removed."""
+        for canary in self.cfg.canaries:
+            if canary and canary.encode() in raw:
+                hits = raw.count(canary.encode())
+                self.canary_hits += hits
+                self._audit("broker.canary_hits", hits=hits, run=self.run_id)
         if "json" in ctype:
             try:
-                data = redact_object(resp.json())
+                data = redact_object(json.loads(raw))
                 payload = json.dumps(data).encode()
             except ValueError:
                 payload = redact_text(raw.decode("utf-8", "replace")).encode()
         else:
             payload = redact_text(raw.decode("utf-8", "replace")).encode()
-        return resp.status_code, ctype, payload
+        # Name-based redaction covers secret-looking env keys; a planted canary can also
+        # appear in a log line or value string, so scrub its literal value as well.
+        for canary in self.cfg.canaries:
+            if canary:
+                payload = payload.replace(canary.encode(), b"[REDACTED-CANARY]")
+        return payload
 
     def _deny(
         self, status: int, reason: str, path: str, tool: str | None, method: str = "GET"

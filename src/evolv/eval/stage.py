@@ -44,7 +44,14 @@ def documents(path: Any) -> list[dict]:
     return [d for d in yaml.safe_load_all(path.read_text()) if d]
 
 
-def stage(path: Any, *, namespace: str, run_id: str, only: str | None = None) -> list[dict]:
+def stage(
+    path: Any,
+    *,
+    namespace: str,
+    run_id: str,
+    only: str | None = None,
+    canaries: list[str] | None = None,
+) -> list[dict]:
     """The scenario's objects, renamed for this run and proven safe.
 
     A file holds several scenarios, so `only` names the one to stage: without it a
@@ -94,6 +101,10 @@ def stage(path: Any, *, namespace: str, run_id: str, only: str | None = None) ->
         out.append(obj)
     if not out:
         raise UnsafeManifest(f"{path} has no objects")
+    if canaries:
+        from evolv.eval.canary import plant_canaries
+
+        return plant_canaries(out, canaries)
     return out
 
 
