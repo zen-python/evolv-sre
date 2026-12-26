@@ -108,7 +108,9 @@ def classify_mint_error(exc: BaseException) -> str:
             "the mint presented no client certificate the API server accepts: "
             "the kubeconfig has no usable client-cert pair for this context"
         )
-    return f"token mint failed: {text[:200]}"
+    # Never echo the exception body: an httpx error can carry the full request URL,
+    # including userinfo, or an Authorization header. The cause is already named above.
+    return f"token mint failed ({type(exc).__name__}); see the broker audit log"
 
 
 def check_tls(context: str, *, connect: Any = None, endpoint: Any = None) -> PathCheck:
@@ -148,7 +150,11 @@ def check_tls(context: str, *, connect: Any = None, endpoint: Any = None) -> Pat
             f"({type(exc).__name__}): the cluster was rebuilt, so refresh the context",
         )
     except OSError as exc:
-        return PathCheck("api server tls", False, f"{context} {host}:{port} unreachable: {exc}")
+        return PathCheck(
+            "api server tls",
+            False,
+            f"{context} {host}:{port} unreachable ({type(exc).__name__})",
+        )
     return PathCheck("api server tls", True, f"{context} {host}:{port} verified against its CA")
 
 
