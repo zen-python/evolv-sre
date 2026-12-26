@@ -65,7 +65,7 @@ def test_a_call_records_the_allowance_its_kind_should_send():
 
 def test_a_request_that_disagrees_with_the_table_fails_by_name():
     from evolv.eval.harness import RunRecord
-    from evolv.eval.session import _totals_mismatch
+    from evolv.eval.session import _allowance_mismatch
 
     good = RunRecord(
         scenario="01",
@@ -78,7 +78,7 @@ def test_a_request_that_disagrees_with_the_table_fails_by_name():
         category="x",
         calls=[{"kind": "plan", "allowance": 2_048, "prompt_tokens": 0, "completion_tokens": 0}],
     )
-    assert _totals_mismatch(good) == ""
+    assert _allowance_mismatch(good) == ""
     bad = RunRecord(
         scenario="01",
         attempt=1,
@@ -90,7 +90,7 @@ def test_a_request_that_disagrees_with_the_table_fails_by_name():
         category="x",
         calls=[{"kind": "plan", "allowance": 8_192, "prompt_tokens": 0, "completion_tokens": 0}],
     )
-    assert _totals_mismatch(bad).startswith("allowance_mismatch: plan sent 8192")
+    assert _allowance_mismatch(bad).startswith("allowance_mismatch: plan sent 8192")
 
 
 def test_a_record_whose_totals_disagree_with_its_rows_fails_the_checklist():

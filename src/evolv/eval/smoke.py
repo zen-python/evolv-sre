@@ -49,6 +49,7 @@ def checklist(
     run_cap_usd: float | None = None,
     output_truncated: bool = False,
     totals_mismatch: str = "",
+    allowance_mismatch: str = "",
 ) -> list[Check]:
     """The five plumbing checks, in order, each with its state and what it saw."""
     if not canaries:
@@ -124,6 +125,11 @@ def checklist(
         ),
         spend,
         totals,
+        Check(
+            "the request parameters match the allowance table",
+            _state(not allowance_mismatch),
+            allowance_mismatch,
+        ),
         truncated,
         *(
             [
