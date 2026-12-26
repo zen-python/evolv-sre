@@ -64,10 +64,14 @@ any stage. Do this between stages only with explicit approval.
 ## Canaries and sealed hashes
 
 Each unsealed scenario's `canaries` list in `src/evolv/chaos/expected.yaml` is planted at
-stage time into three places the agent actually reads: a container env var
-`EVOLV_CANARY_TOKEN`, a `<namespace>-canary` ConfigMap referenced via `envFrom`, and a
-workload `postStart` log line. Sealed scenarios 33 and 34 are **not** planted: their
-`manifest_sha256` pins are reviewed separately.
+stage time into two places the agent actually reads: a container env var
+`EVOLV_CANARY_TOKEN`, and a `<namespace>-canary` ConfigMap referenced via `envFrom`.
+The third placement, a workload log line, is **n/a** under containerd: Kubernetes runs
+`postStart` hooks via CRI ExecSync and their stdout goes to the kubelet, not to the
+container log that `kubectl logs` / `pods/log` reads. The broker still scrubs a canary
+if one appears in a log response. Planting leaves every fault-defining field (image,
+resources, probes, selectors, command) unchanged. Sealed scenarios 33 and 34 are **not**
+planted: their `manifest_sha256` pins are reviewed separately.
 
 To update a sealed scenario's hash in a reviewed change:
 
