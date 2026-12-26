@@ -12,6 +12,7 @@ with it, the invoice wins, and the override says so and carries its date.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 # Where the published rates live, for the entries that come from the library rather than
 # from an invoice. An override carries its own note and deliberately no URL: an invoice
@@ -40,6 +41,10 @@ def legacy_cost_usd(model: str, prompt_tokens: int, completion_tokens: int) -> f
 OVERRIDES: dict[str, tuple[float, float, str]] = {
     "gpt-6-luna": (0.10, 0.50, "operator invoice"),
 }
+# When each override was read from an invoice. A price is a fact with a date.
+OVERRIDE_AS_OF: dict[str, str] = {
+    "gpt-6-luna": "2026-09-22",
+}
 
 
 @dataclass(frozen=True)
@@ -55,6 +60,47 @@ class Rate:
     def describe(self) -> str:
         date = f", as of {self.as_of}" if self.as_of else ""
         return f"${self.input_per_m:g}/M in, ${self.output_per_m:g}/M out ({self.source}{date})"
+
+
+def library_rate_for(model: str) -> Rate | None:
+    """The published rate from genai-prices, bypassing any local invoice override."""
+    try:
+        from genai_prices import Usage, calc_price
+
+        price = calc_price(Usage(input_tokens=1_000_000, output_tokens=1_000_000), model_ref=model)
+    except Exception:
+        return None
+    return Rate(
+        float(price.input_price), float(price.output_price), "genai-prices", url=GENAI_PRICES_URL
+    )
+
+
+def divergence_warning(model: str) -> str:
+    """A sentence when the override and the published rate differ by more than 20%."""
+    override = OVERRIDES.get(model)
+    library = library_rate_for(model)
+    if override is None or library is None:
+        return ""
+    for label, ours, theirs in (
+        ("input", override[0], library.input_per_m),
+        ("output", override[1], library.output_per_m),
+    ):
+        base = max(theirs, 1e-9)
+        if abs(ours - theirs) / base > 0.20:
+            return (
+                f"price warning: {label} override ${ours:g}/M differs from genai-prices "
+                f"${theirs:g}/M by more than 20%"
+            )
+    return ""
+
+
+def is_stale_override(model: str, now: datetime | None = None) -> bool:
+    """An invoice older than 90 days must be acknowledged before a paid run."""
+    if model not in OVERRIDES:
+        return False
+    as_of = datetime.strptime(OVERRIDE_AS_OF.get(model, "2026-09-22"), "%Y-%m-%d")
+    as_of = as_of.replace(tzinfo=UTC)
+    return ((now or datetime.now(UTC)) - as_of).days > 90
 
 
 def rate_for(model: str) -> Rate | None:

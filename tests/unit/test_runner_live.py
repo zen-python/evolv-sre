@@ -14,6 +14,13 @@ from evolv.eval.runner_live import (
     worst_case,
 )
 
+
+@pytest.fixture(autouse=True)
+def accept_override_date(monkeypatch):
+    """These tests are about plan shape, not the 90-day price check."""
+    monkeypatch.setattr("evolv.eval.pricing.is_stale_override", lambda *a, **k: False)
+
+
 CAPS = Caps(run_tokens=40_000, run_usd=0.05, session_tokens=200_000, session_usd=1.0)
 
 

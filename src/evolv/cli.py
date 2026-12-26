@@ -313,6 +313,9 @@ def live(
     ),
     confirm: str = typer.Option(None, "--confirm", help="the context name, typed"),
     yes: bool = typer.Option(False, "--yes", help="skip the typed confirmation"),
+    accept_stale_price: bool = typer.Option(
+        False, "--accept-stale-price", help="confirm a price override older than 90 days"
+    ),
 ) -> None:
     """Plan or run a live validation session against the lab. Never touches another cluster."""
     from evolv.config import settings
@@ -407,6 +410,7 @@ def live(
             model=rt.model,
             features=cluster_features(ctx),
             local=settings().local_endpoint,
+            accept_stale_price=accept_stale_price,
         )
     except Refused as exc:
         typer.echo(f"refused: {exc}", err=True)

@@ -33,6 +33,8 @@ class Plan:
     seed: int
     dirty: bool = False
     pricing: str = "fallback"
+    price_sources: str = ""
+    price_warning: str = ""
     features: dict[str, bool] = field(default_factory=dict)
     local: bool = False
     caps_defaulted: bool = False
@@ -81,6 +83,9 @@ class Plan:
             f"worst case   ${self.worst_case_usd:.2f}",
             f"allowances  {self.allowances_line()}",
             f"price check  {self.price_check()}",
+            f"price source  {self.price_sources or 'unknown'}",
+            *([f"price warn    {self.price_warning}"] if self.price_warning else []),
+            f"allowances  {self.allowances_line()}",
             f"dirty        {'yes' if self.dirty else 'no'}",
             self.env_line(),
             "addons       "
@@ -115,6 +120,7 @@ def make_plan(
     features: dict[str, bool] | None = None,
     local: bool = False,
     allow_dirty: bool = False,
+    accept_stale_price: bool = False,
 ) -> Plan:
     """Everything a session would do, with the refusals that stop a bad one.
 
@@ -165,6 +171,29 @@ def make_plan(
             raise Refused(f"these scenarios cannot manifest on this cluster: {detail}")
     if seed is None:
         seed = secrets.randbelow(2**31)
+    from evolv.eval.pricing import (
+        OVERRIDES,
+        divergence_warning,
+        is_stale_override,
+        library_rate_for,
+    )
+
+    if not local and is_stale_override(model) and not accept_stale_price:
+        raise Refused(
+            f"the price override for {model} is over 90 days old: "
+            "pass --accept-stale-price to confirm it with the provider first"
+        )
+    warning = divergence_warning(model) if not local else ""
+    lib = library_rate_for(model)
+    sources = (
+        (
+            f"override {OVERRIDES[model][0]:g}/{OVERRIDES[model][1]:g}/M ("
+            f"{OVERRIDES[model][2]}) vs genai-prices "
+            + (f"{lib.input_per_m:g}/{lib.output_per_m:g}/M" if lib else "unavailable")
+        )
+        if model in OVERRIDES
+        else "genai-prices only"
+    )
     naming = Naming(seed=seed, attempt=1)
     namespaces = [naming.namespace(s) for s in scenarios]
     if exists is not None:
@@ -185,6 +214,8 @@ def make_plan(
         model=model,
         seed=seed,
         pricing=pricing_note(model, local),
+        price_sources=sources,
+        price_warning=warning,
         features=features or {},
         local=local,
         dirty=dirty,
