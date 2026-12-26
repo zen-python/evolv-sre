@@ -289,15 +289,18 @@ class Runtime:
         allowance = (
             min(limit.max_completion_tokens, capped) if capped else limit.max_completion_tokens
         )
-        table_allowance = limits.for_kind(key or "*", profile).max_completion_tokens
-        if allowance != table_allowance:
-            raise AllowanceMismatch(
-                f"{key or '*'}: session would send {allowance}, table says {table_allowance}"
-            )
         client = self._llms.get(key or "*")
         if client is None:
             client = chat_model(allowance, limit.reasoning_effort)
             self._llms[key or "*"] = client
+        else:
+            # A cached client built with another allowance would silently ignore the
+            # effective table/cap: refuse before the call, before any spend.
+            sent = getattr(client, "max_tokens", None)
+            if sent is not None and int(sent) != allowance:
+                raise AllowanceMismatch(
+                    f"{key or '*'}: client would send {sent}, effective allowance is {allowance}"
+                )
         from langchain_core.messages import HumanMessage, SystemMessage
 
         messages = [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)]

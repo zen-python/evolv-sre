@@ -8,6 +8,12 @@ from evolv.eval.harness import Caps
 from evolv.eval.runner_live import make_plan
 
 
+@pytest.fixture(autouse=True)
+def accept_override_date(monkeypatch):
+    """These tests are about plan shape, not the 90-day price check."""
+    monkeypatch.setattr("evolv.eval.pricing.is_stale_override", lambda *a, **k: False)
+
+
 def test_the_plan_prints_the_effective_per_kind_allowances(monkeypatch):
     monkeypatch.setattr("evolv.eval.runner_live.tree_state", lambda repo=None: ("abc1234", False))
     plan = make_plan(
@@ -23,14 +29,17 @@ def test_the_plan_prints_the_effective_per_kind_allowances(monkeypatch):
     assert "script=12000" in line
 
 
-def test_a_clamped_allowance_refuses_before_the_provider_call(monkeypatch):
-    """A session that clamps script to 4096 must not spend a single token."""
+def test_a_client_with_a_stale_allowance_refuses_before_the_provider_call():
+    """A cached client with another allowance must not spend a single token."""
+    import asyncio
+    from types import SimpleNamespace
+
     from evolv.runtime import AllowanceMismatch, Runtime
 
     called = []
 
     class Meter:
-        caps = Caps(run_usd=10.0, session_usd=10.0, max_output_tokens=4096)
+        caps = Caps(run_usd=10.0, session_usd=10.0)
         model = "gpt-6-luna"
 
         def snapshot(self):
@@ -38,8 +47,10 @@ def test_a_clamped_allowance_refuses_before_the_provider_call(monkeypatch):
 
     rt = Runtime(context="agent-lab")
     rt.meter = Meter()
-    with pytest.raises(AllowanceMismatch, match="script"):
-        import asyncio
-
+    # A client left over from a different profile: 4096 instead of script's 12000.
+    rt._llms["script"] = SimpleNamespace(max_tokens=4096, ainvoke=lambda m: called.append(m))
+    with pytest.raises(
+        AllowanceMismatch, match="script: client would send 4096, effective allowance is 12000"
+    ):
         asyncio.run(rt.llm_json("prompt", {"context": "agent-lab"}, key="script"))
     assert called == []

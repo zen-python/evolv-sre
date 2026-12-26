@@ -356,6 +356,9 @@ def _allowance_mismatch(record: Any) -> str:
         if not kind or sent is None:
             continue
         want = for_kind(kind).max_completion_tokens
+        tighten = getattr(getattr(record, "caps", None), "max_output_tokens", None)
+        if tighten:
+            want = min(want, int(tighten))
         if int(sent) != want:
             return f"allowance_mismatch: {kind} sent {sent}, table says {want}"
     return ""
