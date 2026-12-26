@@ -313,6 +313,9 @@ class Runtime:
                 node,
                 int((after.get("prompt_tokens") or 0) - (before.get("prompt_tokens") or 0)),
                 int((after.get("completion_tokens") or 0) - (before.get("completion_tokens") or 0)),
+                kind=key or "*",
+                allowance=allowance,
+                effort=limit.reasoning_effort,
             )
         # Only the delta goes into state; the reducer adds it to what is there.
         state["budget"] = {k: after[k] - before[k] for k in ("tokens", "llm_calls")}

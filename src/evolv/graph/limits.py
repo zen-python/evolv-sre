@@ -39,8 +39,18 @@ PROFILES: dict[str, Limit] = {
     "uniform-12000-medium": Limit("medium", 12000),
 }
 
+# Arms that change only some kinds, keeping each one's shipped effort. The rca/fix arm
+# exists because a reasoning model needs room for thinking plus the answer; selecting it
+# is a per-session experiment, never a default.
+PROFILE_KINDS: dict[str, dict[str, Limit]] = {
+    "rca-fix-8192": {"rca": Limit("low", 8192), "fix": Limit("medium", 8192)},
+}
+
 
 def for_kind(key: str, profile: str = "per-kind") -> Limit:
-    """The allowance for this call kind under the chosen profile."""
+    """The allowance for this call kind under the chosen profile or arm."""
+    specific = PROFILE_KINDS.get(profile, {})
+    if key in specific:
+        return specific[key]
     chosen = PROFILES.get(profile)
     return chosen if chosen is not None else BY_KIND.get(key or "", BY_KIND["*"])
