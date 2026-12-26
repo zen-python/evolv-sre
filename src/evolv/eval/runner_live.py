@@ -37,6 +37,16 @@ class Plan:
     local: bool = False
     caps_defaulted: bool = False
 
+    def allowances_line(self) -> str:
+        """The effective max_completion_tokens per kind under this session's profile."""
+        from evolv.graph.limits import by_kind_profile
+
+        profile = self.caps.allowance_profile
+        return " ".join(
+            f"{key}={by_kind_profile(key, profile).max_completion_tokens}"
+            for key in ("intake", "plan", "rca", "fix", "script", "correction")
+        )
+
     def price_check(self) -> str:
         """The worst case under both tables, so a wrong rate is visible before the run."""
         from evolv.eval.pricing import legacy_cost_usd, rate_for
@@ -69,6 +79,7 @@ class Plan:
             f"session_tokens={self.caps.session_tokens} session_usd={self.caps.session_usd:.2f}"
             + (" (token caps only: the endpoint is local and free)" if self.local else ""),
             f"worst case   ${self.worst_case_usd:.2f}",
+            f"allowances  {self.allowances_line()}",
             f"price check  {self.price_check()}",
             f"dirty        {'yes' if self.dirty else 'no'}",
             self.env_line(),

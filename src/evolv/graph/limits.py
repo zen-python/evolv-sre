@@ -60,3 +60,8 @@ def for_kind(key: str, profile: str = "per-kind") -> Limit:
         return specific[key]
     chosen = PROFILES.get(profile)
     return chosen if chosen is not None else BY_KIND.get(key or "", BY_KIND["*"])
+
+
+def by_kind_profile(key: str, profile: str) -> Limit:
+    """The allowance table entry, before any session cap is applied."""
+    return for_kind(key, profile)

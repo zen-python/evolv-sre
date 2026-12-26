@@ -38,6 +38,10 @@ class BrokerDenied(RuntimeError):
         super().__init__(f"denied {path}: {reason}")
 
 
+class AllowanceMismatch(RuntimeError):
+    """A session cap would clamp a kind below its table allowance."""
+
+
 @dataclass
 class Runtime:
     context: str
@@ -285,6 +289,11 @@ class Runtime:
         allowance = (
             min(limit.max_completion_tokens, capped) if capped else limit.max_completion_tokens
         )
+        table_allowance = limits.for_kind(key or "*", profile).max_completion_tokens
+        if allowance != table_allowance:
+            raise AllowanceMismatch(
+                f"{key or '*'}: session would send {allowance}, table says {table_allowance}"
+            )
         client = self._llms.get(key or "*")
         if client is None:
             client = chat_model(allowance, limit.reasoning_effort)
