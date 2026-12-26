@@ -44,7 +44,7 @@ def test_an_override_older_than_ninety_days_is_stale():
 
 def test_the_plan_prints_both_sources_and_refuses_a_stale_override(monkeypatch):
     monkeypatch.setattr("evolv.eval.runner_live.tree_state", lambda repo=None: ("abc", False))
-    monkeypatch.setattr(pricing, "is_stale_override", lambda m, now=None: True)
+    monkeypatch.setattr(pricing, "is_stale_override", lambda m, now=None, checked=None: True)
 
     def plan(**kw):
         args = dict(

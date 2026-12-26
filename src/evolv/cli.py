@@ -316,6 +316,9 @@ def live(
     accept_stale_price: bool = typer.Option(
         False, "--accept-stale-price", help="confirm a price override older than 90 days"
     ),
+    price_checked: str = typer.Option(
+        None, "--price-checked", help="YYYY-MM-DD you verified the price with the provider"
+    ),
     accept_fingerprint: str = typer.Option(
         None, "--accept-fingerprint", help="accept a changed cluster fingerprint (needs --confirm)"
     ),
@@ -400,6 +403,15 @@ def live(
         chosen = scenario or ["02"]
         if smoke:
             chosen, runs = chosen[:1], 1
+        checked_date = None
+        if price_checked is not None:
+            from evolv.eval.price_check import store_price_checked
+
+            try:
+                checked_date = store_price_checked(settings().home, price_checked)
+            except ValueError as exc:
+                typer.echo(f"refused: {exc}", err=True)
+                raise typer.Exit(EXIT_ERROR) from exc
         parsed = parse_caps(caps) if caps else None
         rt = Runtime(context=ctx)
         fp = asyncio.run(rt.fingerprint(ctx))
@@ -433,6 +445,7 @@ def live(
             features=cluster_features(ctx),
             local=settings().local_endpoint,
             accept_stale_price=accept_stale_price,
+            price_checked=checked_date,
         )
     except Refused as exc:
         typer.echo(f"refused: {exc}", err=True)

@@ -94,11 +94,16 @@ def divergence_warning(model: str) -> str:
     return ""
 
 
-def is_stale_override(model: str, now: datetime | None = None) -> bool:
-    """An invoice older than 90 days must be acknowledged before a paid run."""
+def is_stale_override(model: str, now: datetime | None = None, checked: str | None = None) -> bool:
+    """A price older than 90 days must be acknowledged before a paid run.
+
+    The operator's `--price-checked <date>` supersedes the invoice date: it is the date
+    they compared the override with the provider's current price page. Nothing sets it
+    automatically.
+    """
     if model not in OVERRIDES:
         return False
-    as_of = datetime.strptime(OVERRIDE_AS_OF.get(model, "2026-09-22"), "%Y-%m-%d")
+    as_of = datetime.strptime(checked or OVERRIDE_AS_OF.get(model, "2026-09-22"), "%Y-%m-%d")
     as_of = as_of.replace(tzinfo=UTC)
     return ((now or datetime.now(UTC)) - as_of).days > 90
 

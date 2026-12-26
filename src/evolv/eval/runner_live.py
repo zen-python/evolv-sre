@@ -34,6 +34,7 @@ class Plan:
     dirty: bool = False
     pricing: str = "fallback"
     price_sources: str = ""
+    price_checked: str = ""
     price_warning: str = ""
     features: dict[str, bool] = field(default_factory=dict)
     local: bool = False
@@ -84,6 +85,7 @@ class Plan:
             f"allowances  {self.allowances_line()}",
             f"price check  {self.price_check()}",
             f"price source  {self.price_sources or 'unknown'}",
+            *([f"price checked  {self.price_checked}"] if self.price_checked else []),
             *([f"price warn    {self.price_warning}"] if self.price_warning else []),
             f"allowances  {self.allowances_line()}",
             f"dirty        {'yes' if self.dirty else 'no'}",
@@ -121,6 +123,7 @@ def make_plan(
     local: bool = False,
     allow_dirty: bool = False,
     accept_stale_price: bool = False,
+    price_checked: str | None = None,
 ) -> Plan:
     """Everything a session would do, with the refusals that stop a bad one.
 
@@ -172,15 +175,17 @@ def make_plan(
     if seed is None:
         seed = secrets.randbelow(2**31)
     from evolv.eval.pricing import (
+        OVERRIDE_AS_OF,
         OVERRIDES,
         divergence_warning,
         is_stale_override,
         library_rate_for,
     )
 
-    if not local and is_stale_override(model) and not accept_stale_price:
+    if not local and is_stale_override(model, checked=price_checked) and not accept_stale_price:
         raise Refused(
-            f"the price override for {model} is over 90 days old: "
+            f"the price for {model} is over 90 days old "
+            f"(checked {price_checked or OVERRIDE_AS_OF.get(model, 'unknown')}): "
             "pass --accept-stale-price to confirm it with the provider first"
         )
     warning = divergence_warning(model) if not local else ""
@@ -216,6 +221,7 @@ def make_plan(
         pricing=pricing_note(model, local),
         price_sources=sources,
         price_warning=warning,
+        price_checked=price_checked or "",
         features=features or {},
         local=local,
         dirty=dirty,
