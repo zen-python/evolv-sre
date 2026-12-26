@@ -75,6 +75,31 @@ def library_rate_for(model: str) -> Rate | None:
     )
 
 
+def cap_rate(model: str) -> Rate | None:
+    """The rate the pre-call cap should price against.
+
+    When the invoice override and genai-prices differ by more than 20%, bound the run
+    with the higher of the two so a wrong override cannot buy an overrun. Normal
+    accounting still uses the override, which is what invoices should match.
+    """
+    ours = OVERRIDES.get(model)
+    if ours is None:
+        return rate_for(model)
+    theirs = library_rate_for(model)
+    rate = rate_for(model)
+    if rate is None:
+        return None
+    if theirs is not None and divergence_warning(model):
+        return Rate(
+            max(ours[0], theirs.input_per_m),
+            max(ours[1], theirs.output_per_m),
+            rate.source,
+            rate.as_of,
+            rate.url,
+        )
+    return rate
+
+
 def divergence_warning(model: str) -> str:
     """A sentence when the override and the published rate differ by more than 20%."""
     override = OVERRIDES.get(model)
@@ -89,7 +114,7 @@ def divergence_warning(model: str) -> str:
         if abs(ours - theirs) / base > 0.20:
             return (
                 f"price warning: {label} override ${ours:g}/M differs from genai-prices "
-                f"${theirs:g}/M by more than 20%"
+                f"${theirs:g}/M by more than 20%; pre-call caps use the higher rate"
             )
     return ""
 

@@ -242,7 +242,18 @@ class Meter(RuntimeMeter):
             if max_output_tokens is not None
             else (self.caps.max_output_tokens or 4096)
         )
-        worst_usd = cost_usd(self.model, prompt_tokens, out, local=self.local)
+        from evolv.eval.pricing import cap_rate
+
+        rate = cap_rate(self.model)
+        worst_usd = (
+            0.0
+            if self.local
+            else (
+                (prompt_tokens * rate.input_per_m + out * rate.output_per_m) / 1_000_000
+                if rate is not None
+                else None
+            )
+        )
         if worst_usd is None:
             raise BudgetExceeded("unknown_price", self.run_usd, self.caps.run_usd)
         worst_tokens = prompt_tokens + out
