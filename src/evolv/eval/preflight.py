@@ -127,10 +127,15 @@ def classify_mint_error(exc: BaseException) -> str:
             "the kubeconfig CA is not the API server's: the cluster was rebuilt and the "
             "context was not refreshed (run `minikube update-context`)"
         )
-    if "All connection attempts failed" in text or "ConnectError" in type(exc).__name__:
+    if (
+        "All connection attempts failed" in text
+        or "connection refused" in text.lower()
+        or "ConnectError" in type(exc).__name__
+        or "ConnectionRefusedError" in type(exc).__name__
+    ):
         return (
-            "the mint cannot reach the API server: the kubeconfig server URL is stale "
-            "after a rebuild, the cluster is down, or a proxy is set"
+            "cluster_restarting: API port refused or nodes NotReady; the cluster is "
+            "coming up or the kubeconfig server port is stale"
         )
     if "404" in text:
         return (
@@ -192,7 +197,8 @@ def check_tls(context: str, *, connect: Any = None, endpoint: Any = None) -> Pat
         return PathCheck(
             "api server tls",
             False,
-            f"{context} {host}:{port} unreachable ({type(exc).__name__})",
+            f"cluster_restarting: {context} {host}:{port} API port refused or nodes NotReady "
+            f"({type(exc).__name__})",
         )
     return PathCheck("api server tls", True, f"{context} {host}:{port} verified against its CA")
 
