@@ -14,6 +14,58 @@ from evolv.tools.manifest import ToolRegistry
 DEFAULT = ""
 
 
+@pytest.fixture(autouse=True)
+def isolate_from_cluster(tmp_path, monkeypatch, request):
+    """No unit test may touch the operator's kubeconfig or dial a real host.
+
+    A developer's `~/.kube/config` points at `agent-lab` with admin credentials, and a
+    test that forgets to stub a cluster call would otherwise reach it. CI has no
+    kubeconfig, so CI passing is no protection. Tests that genuinely need a cluster
+    carry the `live` marker and opt out.
+    """
+    if "live" in request.keywords:
+        request.node._isolation_exempt = True
+        yield
+        return
+    import os
+    import socket
+
+    cfg = tmp_path / "empty-kubeconfig"
+    cfg.write_text("")
+    # KUBECONFIG takes precedence in evolv.cluster.kubeconfig_path, so the real home
+    # kubeconfig is never opened. HOME itself stays as-is: the sandbox escape tests
+    # depend on the real home being outside the writable sandbox view.
+    monkeypatch.setenv("KUBECONFIG", str(cfg))
+    proxy_vars = {"http_proxy", "https_proxy", "all_proxy", "no_proxy"}
+    for key in list(os.environ):
+        if key.startswith("KUBERNETES_") or key.lower() in proxy_vars:
+            monkeypatch.delenv(key, raising=False)
+
+    _reset_settings()
+
+    real_connect = socket.socket.connect
+    loopback = {"127.0.0.1", "::1", "localhost"}
+
+    def guarded_connect(self, address):
+        if isinstance(address, tuple) and address and isinstance(address[0], str):
+            host = address[0]
+            if host not in loopback and not host.startswith("127."):
+                raise AssertionError(f"non-loopback socket blocked in offline test: {host}")
+        return real_connect(self, address)
+
+    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
+    yield
+    _reset_settings()
+
+
+def _reset_settings() -> None:
+    from evolv import config
+
+    fn = getattr(config, "settings", None)
+    if hasattr(fn, "cache_clear"):
+        fn.cache_clear()
+
+
 @pytest.fixture()
 def agent_home(tmp_path, monkeypatch):
     home = tmp_path / "home"

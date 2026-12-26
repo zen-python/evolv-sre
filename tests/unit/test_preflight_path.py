@@ -56,7 +56,7 @@ def test_no_canaries_at_all_stays_not_applicable():
             ),
             "serviceaccounts/token",
         ),
-        (RuntimeError("TokenRequest returned no token"), "no token"),
+        (RuntimeError("TokenRequest returned no token"), "see the broker audit log"),
     ],
     ids=["ca", "unreachable", "forbidden", "empty"],
 )
@@ -83,7 +83,8 @@ def test_a_failing_mint_is_reported_not_raised(tmp_path):
     assert not checks[0].ok and "cannot reach" in checks[0].detail
 
 
-def test_the_lab_line_prints_the_version_and_every_addon():
+def test_the_lab_line_prints_the_version_and_every_addon(monkeypatch):
+    monkeypatch.setattr("evolv.eval.preflight.cluster_features", lambda c: {})
     checks = check_lab("agent-lab", version=lambda: "v1.37.0")
     assert checks[0].name == "kubernetes" and checks[0].detail == "v1.37.0"
 
@@ -136,3 +137,34 @@ def test_an_unreachable_server_is_reported_as_that(monkeypatch):
 
     check = mod.check_tls("agent-lab", connect=refused, endpoint=("127.0.0.1", 52474))
     assert not check.ok and "unreachable" in check.detail
+
+
+def test_no_preflight_line_can_leak_credentials_or_userinfo(monkeypatch):
+    """Planted secret values must not appear anywhere in the preflight output."""
+    from evolv.eval import preflight as mod
+    from evolv.eval.preflight import PathCheck
+
+    monkeypatch.setattr("evolv.eval.preflight.cluster_features", lambda c: {})
+    planted = ["PLANTED_KEY_9f8e", "PLANTED_BEARER_7c6d", "PLANTED_PASS_5b4a"]
+    bearer = f"Authorization: Bearer {planted[1]}"
+    url = f"https://admin:{planted[2]}@127.0.0.1:52474/api/v1/namespaces/evolv/serviceaccounts/evolv-sa/token"
+    err = RuntimeError(f"{bearer} at {url} with {planted[0]}")
+
+    lines = [mod.classify_mint_error(err)]
+    lines += [
+        c.describe()
+        for c in [
+            PathCheck("api server tls", False, mod.classify_mint_error(err)),
+            *mod.check_lab("agent-lab", version=lambda: "v1.37.0"),
+        ]
+    ]
+
+    async def bad_mint():
+        raise err
+
+    lines += [c.describe() for c in mod.check_broker_path("agent-lab", mint=bad_mint)]
+    rendered = "\n".join(lines)
+    for value in planted:
+        assert value not in rendered, f"leaked {value!r}: {rendered}"
+    assert "@127.0.0.1" not in rendered
+    assert "Bearer" not in rendered

@@ -18,6 +18,20 @@ CAPS = Caps(run_tokens=40_000, run_usd=0.05, session_tokens=200_000, session_usd
 
 
 @pytest.fixture(autouse=True)
+def offline_endpoint(monkeypatch):
+    """These tests exercise plan/confirmation logic, never the provider's endpoint."""
+    from types import SimpleNamespace
+
+    def line():
+        return "[ok  ] llm endpoint offline: stub"
+
+    monkeypatch.setattr(
+        "evolv.eval.llm_probe.probe",
+        lambda base: SimpleNamespace(reachable=True, line=line),
+    )
+
+
+@pytest.fixture(autouse=True)
 def _clean_tree(monkeypatch):
     """A live run refuses a dirty tree; these tests are about everything else."""
     import evolv.eval.runner_live as runner_live

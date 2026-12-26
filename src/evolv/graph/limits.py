@@ -44,6 +44,12 @@ PROFILES: dict[str, Limit] = {
 # is a per-session experiment, never a default.
 PROFILE_KINDS: dict[str, dict[str, Limit]] = {
     "rca-fix-8192": {"rca": Limit("low", 8192), "fix": Limit("medium", 8192)},
+    "plan-intake-headroom": {
+        "plan": Limit("low", 4096),
+        "intake": Limit("low", 2048),
+        "rca": Limit("low", 8192),
+        "fix": Limit("medium", 8192),
+    },
 }
 
 
