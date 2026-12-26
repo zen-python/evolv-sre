@@ -13,14 +13,21 @@ from evolv.eval.stage import UnsafeManifest, apply_all, documents, stage
 
 @pytest.mark.parametrize("path", scenarios(), ids=[p.name for p in scenarios()])
 def test_every_scenario_stages_into_the_run_namespace(path):
-    manifests = stage(path, namespace="agent-chaos-01-run42", run_id="run42")
+    first = next(
+        d["metadata"]["name"].removeprefix("agent-chaos-")
+        for d in documents(path)
+        if d.get("kind") == "Namespace"
+    )
+    manifests = stage(path, namespace=f"agent-chaos-{first}-run42", run_id="run42", only=first)
     assert manifests
     for obj in manifests:
         meta = obj["metadata"]
         if obj["kind"] == "Namespace":
-            assert meta["name"] == "agent-chaos-01-run42", "the scenario's namespace is the run's"
+            assert meta["name"] == f"agent-chaos-{first}-run42", (
+                "the scenario's namespace is the run's"
+            )
         else:
-            assert meta["namespace"] == "agent-chaos-01-run42"
+            assert meta["namespace"] == f"agent-chaos-{first}-run42"
         assert meta["labels"][LABEL] == "run42"
         assert obj["kind"] not in {"ClusterRole", "ClusterRoleBinding", "CustomResourceDefinition"}
 
@@ -28,7 +35,7 @@ def test_every_scenario_stages_into_the_run_namespace(path):
 def test_the_original_files_are_untouched(tmp_path):
     path = scenarios()[0]
     before = path.read_text()
-    stage(path, namespace="agent-chaos-01-x", run_id="r")
+    stage(path, namespace="agent-chaos-01-x", run_id="r", only="01")
     assert path.read_text() == before
 
 
@@ -150,9 +157,10 @@ def test_staging_one_scenario_leaves_the_others_out():
             for d in documents(p)
         )
     )
-    everything = stage(path, namespace="agent-chaos-03-run", run_id="r")
+    with pytest.raises(UnsafeManifest, match="only"):
+        stage(path, namespace="agent-chaos-03-run", run_id="r")
     only = stage(path, namespace="agent-chaos-03-run", run_id="r", only="03")
-    assert len(only) < len(everything), "the file holds more than one scenario"
+    assert len(only) < len(documents(path)), "the file holds more than one scenario"
     namespaces = {
         (d.get("metadata") or {}).get("namespace") or (d.get("metadata") or {}).get("name")
         for d in only
