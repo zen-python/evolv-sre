@@ -341,7 +341,27 @@ def _checks(
         run_cap_usd=deps.meter.caps.run_usd,
         output_truncated=bool(getattr(deps.meter, "output_truncated", False)),
         totals_mismatch=_totals_mismatch(record),
+        allowance_mismatch=_allowance_mismatch(record),
     )
+
+
+def _allowance_mismatch(record: Any) -> str:
+    """Every call must have sent its kind's allowance from the table."""
+    if record is None:
+        return ""
+    from evolv.graph.limits import for_kind
+
+    for row in list(getattr(record, "calls", None) or []):
+        kind, sent = str(row.get("kind") or ""), row.get("allowance")
+        if not kind or sent is None:
+            continue
+        want = for_kind(kind).max_completion_tokens
+        tighten = getattr(getattr(record, "caps", None), "max_output_tokens", None)
+        if tighten:
+            want = min(want, int(tighten))
+        if int(sent) != want:
+            return f"allowance_mismatch: {kind} sent {sent}, table says {want}"
+    return ""
 
 
 def _totals_mismatch(record: Any) -> str:
@@ -351,15 +371,6 @@ def _totals_mismatch(record: Any) -> str:
     rows = list(getattr(record, "calls", None) or [])
     if not rows:
         return ""
-    from evolv.graph.limits import for_kind
-
-    for row in rows:
-        kind, sent = str(row.get("kind") or ""), row.get("allowance")
-        if not kind or sent is None:
-            continue
-        want = for_kind(kind).max_completion_tokens
-        if int(sent) != want:
-            return f"allowance_mismatch: {kind} sent {sent}, table says {want}"
     tokens = sum(
         int(c.get("prompt_tokens") or 0) + int(c.get("completion_tokens") or 0) for c in rows
     )

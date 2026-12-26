@@ -10,6 +10,12 @@ from evolv.eval.runner_live import Refused, make_plan
 
 
 @pytest.fixture(autouse=True)
+def accept_override_date(monkeypatch):
+    """These tests are about plan shape, not the 90-day price check."""
+    monkeypatch.setattr("evolv.eval.pricing.is_stale_override", lambda *a, **k: False)
+
+
+@pytest.fixture(autouse=True)
 def clean_tree(monkeypatch):
     monkeypatch.setattr("evolv.eval.runner_live.tree_state", lambda repo=None: ("abc1234", False))
 

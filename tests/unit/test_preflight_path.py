@@ -49,7 +49,7 @@ def test_no_canaries_at_all_stays_not_applicable():
     "exc, want",
     [
         (ssl.SSLError("certificate verify failed"), "kubeconfig CA is not the API server"),
-        (httpx.ConnectError("All connection attempts failed"), "cannot reach the API server"),
+        (httpx.ConnectError("All connection attempts failed"), "cluster_restarting"),
         (
             httpx.HTTPStatusError(
                 "403 Forbidden", request=httpx.Request("POST", "https://x"), response=None
@@ -80,7 +80,7 @@ def test_a_failing_mint_is_reported_not_raised(tmp_path):
         raise httpx.ConnectError("All connection attempts failed")
 
     checks = check_broker_path("agent-lab", mint=bad_mint, socket_path=tmp_path)
-    assert not checks[0].ok and "cannot reach" in checks[0].detail
+    assert not checks[0].ok and "cluster_restarting" in checks[0].detail
 
 
 def test_the_lab_line_prints_the_version_and_every_addon(monkeypatch):
@@ -136,7 +136,7 @@ def test_an_unreachable_server_is_reported_as_that(monkeypatch):
         yield
 
     check = mod.check_tls("agent-lab", connect=refused, endpoint=("127.0.0.1", 52474))
-    assert not check.ok and "unreachable" in check.detail
+    assert not check.ok and "cluster_restarting" in check.detail
 
 
 def test_no_preflight_line_can_leak_credentials_or_userinfo(monkeypatch):

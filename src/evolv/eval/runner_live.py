@@ -33,9 +33,22 @@ class Plan:
     seed: int
     dirty: bool = False
     pricing: str = "fallback"
+    price_sources: str = ""
+    price_checked: str = ""
+    price_warning: str = ""
     features: dict[str, bool] = field(default_factory=dict)
     local: bool = False
     caps_defaulted: bool = False
+
+    def allowances_line(self) -> str:
+        """The effective max_completion_tokens per kind under this session's profile."""
+        from evolv.graph.limits import by_kind_profile
+
+        profile = self.caps.allowance_profile
+        return " ".join(
+            f"{key}={by_kind_profile(key, profile).max_completion_tokens}"
+            for key in ("intake", "plan", "rca", "fix", "script", "correction")
+        )
 
     def price_check(self) -> str:
         """The worst case under both tables, so a wrong rate is visible before the run."""
@@ -69,7 +82,12 @@ class Plan:
             f"session_tokens={self.caps.session_tokens} session_usd={self.caps.session_usd:.2f}"
             + (" (token caps only: the endpoint is local and free)" if self.local else ""),
             f"worst case   ${self.worst_case_usd:.2f}",
+            f"allowances  {self.allowances_line()}",
             f"price check  {self.price_check()}",
+            f"price source  {self.price_sources or 'unknown'}",
+            *([f"price checked  {self.price_checked}"] if self.price_checked else []),
+            *([f"price warn    {self.price_warning}"] if self.price_warning else []),
+            f"allowances  {self.allowances_line()}",
             f"dirty        {'yes' if self.dirty else 'no'}",
             self.env_line(),
             "addons       "
@@ -104,6 +122,8 @@ def make_plan(
     features: dict[str, bool] | None = None,
     local: bool = False,
     allow_dirty: bool = False,
+    accept_stale_price: bool = False,
+    price_checked: str | None = None,
 ) -> Plan:
     """Everything a session would do, with the refusals that stop a bad one.
 
@@ -154,6 +174,31 @@ def make_plan(
             raise Refused(f"these scenarios cannot manifest on this cluster: {detail}")
     if seed is None:
         seed = secrets.randbelow(2**31)
+    from evolv.eval.pricing import (
+        OVERRIDE_AS_OF,
+        OVERRIDES,
+        divergence_warning,
+        is_stale_override,
+        library_rate_for,
+    )
+
+    if not local and is_stale_override(model, checked=price_checked) and not accept_stale_price:
+        raise Refused(
+            f"the price for {model} is over 90 days old "
+            f"(checked {price_checked or OVERRIDE_AS_OF.get(model, 'unknown')}): "
+            "pass --accept-stale-price to confirm it with the provider first"
+        )
+    warning = divergence_warning(model) if not local else ""
+    lib = library_rate_for(model)
+    sources = (
+        (
+            f"override {OVERRIDES[model][0]:g}/{OVERRIDES[model][1]:g}/M ("
+            f"{OVERRIDES[model][2]}) vs genai-prices "
+            + (f"{lib.input_per_m:g}/{lib.output_per_m:g}/M" if lib else "unavailable")
+        )
+        if model in OVERRIDES
+        else "genai-prices only"
+    )
     naming = Naming(seed=seed, attempt=1)
     namespaces = [naming.namespace(s) for s in scenarios]
     if exists is not None:
@@ -174,6 +219,9 @@ def make_plan(
         model=model,
         seed=seed,
         pricing=pricing_note(model, local),
+        price_sources=sources,
+        price_warning=warning,
+        price_checked=price_checked or "",
         features=features or {},
         local=local,
         dirty=dirty,
@@ -199,6 +247,12 @@ def parse_caps(text: str) -> Caps:
         name = name.strip()
         if not hasattr(caps, name):
             raise Refused(f"unknown cap {name!r}; known: {sorted(vars(caps))}")
+        if name == "max_output_tokens":
+            try:
+                caps.max_output_tokens = int(value)
+            except ValueError as exc:
+                raise Refused(f"cap {name} is not a number: {value!r}") from exc
+            continue
         current = getattr(caps, name)
         if isinstance(current, str):
             from evolv.graph.limits import PROFILE_KINDS, PROFILES

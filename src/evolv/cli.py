@@ -313,6 +313,15 @@ def live(
     ),
     confirm: str = typer.Option(None, "--confirm", help="the context name, typed"),
     yes: bool = typer.Option(False, "--yes", help="skip the typed confirmation"),
+    accept_stale_price: bool = typer.Option(
+        False, "--accept-stale-price", help="confirm a price override older than 90 days"
+    ),
+    price_checked: str = typer.Option(
+        None, "--price-checked", help="YYYY-MM-DD you verified the price with the provider"
+    ),
+    accept_fingerprint: str = typer.Option(
+        None, "--accept-fingerprint", help="accept a changed cluster fingerprint (needs --confirm)"
+    ),
 ) -> None:
     """Plan or run a live validation session against the lab. Never touches another cluster."""
     from evolv.config import settings
@@ -378,9 +387,19 @@ def live(
             typer.echo(f"  [ok] {check.describe()}")
         # What the lab is, and whether the sandbox path works at all: a rebuilt cluster
         # changes both, and a run that cannot mint a token spends its money first.
-        from evolv.eval.preflight import check_broker_path, check_lab, check_tls
+        from evolv.eval.preflight import (
+            check_broker_path,
+            check_lab,
+            check_sandbox_broker,
+            check_tls,
+        )
 
-        path_checks = [check_tls(lab), *check_lab(lab), *check_broker_path(lab)]
+        path_checks = [
+            check_tls(lab),
+            *check_lab(lab),
+            *check_broker_path(lab),
+            check_sandbox_broker(lab),
+        ]
         for path_check in path_checks:
             mark = "ok  " if path_check.ok else "FAIL"
             typer.echo(f"  [{mark}] {path_check.name}: {path_check.detail}")
@@ -394,9 +413,37 @@ def live(
         chosen = scenario or ["02"]
         if smoke:
             chosen, runs = chosen[:1], 1
+        checked_date = None
+        if price_checked is not None:
+            from evolv.eval.price_check import store_price_checked
+
+            try:
+                checked_date = store_price_checked(settings().home, price_checked)
+            except ValueError as exc:
+                typer.echo(f"refused: {exc}", err=True)
+                raise typer.Exit(EXIT_ERROR) from exc
         parsed = parse_caps(caps) if caps else None
         rt = Runtime(context=ctx)
         fp = asyncio.run(rt.fingerprint(ctx))
+        # Hard stops that --yes cannot skip: a changed cluster fingerprint and the full
+        # preflight, all before anything is staged.
+        from evolv.eval import preflight as pf
+
+        pin = settings().home / "fingerprint"
+        if accept_fingerprint is not None:
+            if confirm != ctx:
+                typer.echo("refused: --accept-fingerprint requires --confirm <context>", err=True)
+                raise typer.Exit(EXIT_ERROR)
+            if accept_fingerprint != fp:
+                typer.echo(
+                    f"refused: --accept-fingerprint {accept_fingerprint} != live {fp}", err=True
+                )
+                raise typer.Exit(EXIT_ERROR)
+        try:
+            pf.check_fingerprint(fp, pin, accept=accept_fingerprint)
+        except pf.FingerprintChanged as exc:
+            typer.echo(f"refused: {exc}", err=True)
+            raise typer.Exit(EXIT_ERROR) from exc
         session_plan = make_plan(
             context=ctx,
             fingerprint=fp,
@@ -407,6 +454,8 @@ def live(
             model=rt.model,
             features=cluster_features(ctx),
             local=settings().local_endpoint,
+            accept_stale_price=accept_stale_price,
+            price_checked=checked_date,
         )
     except Refused as exc:
         typer.echo(f"refused: {exc}", err=True)
@@ -418,6 +467,19 @@ def live(
         typer.echo("plan only: nothing executed")
         raise typer.Exit(EXIT_OK)
     try:
+        from evolv.eval import preflight as pf
+
+        checks = [
+            *pf.check_identity(ctx),
+            pf.check_tls(ctx),
+            *pf.check_lab(ctx),
+            *pf.check_broker_path(ctx),
+            pf.check_sandbox_broker(ctx),
+        ]
+        for chk in checks:
+            if not chk.ok:
+                typer.echo(f"refused preflight: {chk.name}: {chk.detail}", err=True)
+                raise typer.Exit(EXIT_ERROR)
         require_confirmation(session_plan, confirm, yes)
         verify_cluster(ctx)
     except Refused as exc:

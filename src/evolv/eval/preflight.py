@@ -73,6 +73,40 @@ def _can_i(run: Any, context: str, verb: str, resource: str, namespace: str) -> 
     return getattr(proc, "stdout", "").strip() == "yes"
 
 
+class FingerprintChanged(RuntimeError):
+    """The lab is not the one this home last accepted: a hard stop."""
+
+    def __init__(self, expected: str, current: str) -> None:
+        self.expected = expected
+        self.current = current
+        super().__init__(
+            f"fingerprint changed from {expected} to {current}: "
+            "pass --accept-fingerprint <new> with --confirm <context> to accept it"
+        )
+
+
+def check_fingerprint(current: str, path: Any, *, accept: str | None = None) -> str:
+    """Pin the cluster fingerprint; refuse a change unless explicitly accepted.
+
+    `--yes` never reaches here with authority to accept: only an explicit
+    `--accept-fingerprint <new>` that matches the live fingerprint updates the pin.
+    """
+    from pathlib import Path
+
+    path = Path(path)
+    stored = path.read_text().strip() if path.exists() else ""
+    if not stored:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(current + "\n")
+        return "recorded"
+    if stored == current:
+        return "ok"
+    if accept != current:
+        raise FingerprintChanged(stored, current)
+    path.write_text(current + "\n")
+    return "accepted"
+
+
 @dataclass
 class PathCheck:
     """One fact about the sandbox→broker→API-server path, with the cause in words."""
@@ -93,10 +127,20 @@ def classify_mint_error(exc: BaseException) -> str:
             "the kubeconfig CA is not the API server's: the cluster was rebuilt and the "
             "context was not refreshed (run `minikube update-context`)"
         )
-    if "All connection attempts failed" in text or "ConnectError" in type(exc).__name__:
+    if (
+        "All connection attempts failed" in text
+        or "connection refused" in text.lower()
+        or "ConnectError" in type(exc).__name__
+        or "ConnectionRefusedError" in type(exc).__name__
+    ):
         return (
-            "the mint cannot reach the API server: the kubeconfig server URL is stale "
-            "after a rebuild, the cluster is down, or a proxy is set"
+            "cluster_restarting: API port refused or nodes NotReady; the cluster is "
+            "coming up or the kubeconfig server port is stale"
+        )
+    if "404" in text:
+        return (
+            "namespace/serviceaccount evolv/evolv-sa is missing on this cluster: "
+            "run `esre bootstrap --apply` (a rebuilt cluster starts empty)"
         )
     if "403" in text:
         return (
@@ -153,7 +197,8 @@ def check_tls(context: str, *, connect: Any = None, endpoint: Any = None) -> Pat
         return PathCheck(
             "api server tls",
             False,
-            f"{context} {host}:{port} unreachable ({type(exc).__name__})",
+            f"cluster_restarting: {context} {host}:{port} API port refused or nodes NotReady "
+            f"({type(exc).__name__})",
         )
     return PathCheck("api server tls", True, f"{context} {host}:{port} verified against its CA")
 
@@ -162,6 +207,91 @@ def ssl_error_types() -> tuple[type[BaseException], ...]:
     import ssl
 
     return (ssl.SSLError, ssl.CertificateError)
+
+
+SANDBOX_GET = """\
+import json
+from k8s_ro import get
+print(json.dumps(get("/version")))
+"""
+
+
+def classify_sandbox_broker(res: Any) -> str:
+    """Name the cause of a failed sandbox→broker GET."""
+    text = f"{getattr(res, 'stderr', '') or ''}\n{getattr(res, 'stdout', '') or ''}"
+    low = text.lower()
+    if "token unavailable" in low:
+        return "the broker could not mint a capability token for the sandbox"
+    if "bad capability token" in low:
+        return "capability token mismatch: the sandbox presented a token this broker does not know"
+    if "certificate_verify_failed" in low or "certificate verify failed" in low:
+        return "TLS failure: the broker's certificate does not match its trust store"
+    if "k8s_broker is not set" in low or "no such file or directory" in low:
+        return "broker socket absent: the sandbox has no K8S_BROKER address to reach"
+    if "no bwrap or container runtime" in low or "sandbox runtime" in low:
+        return "sandbox runtime unavailable: no bwrap or container runtime to start the sandbox"
+    if "connection refused" in low or "broker returned 503" in low or "broker down" in low:
+        return "broker down: the sandbox could not connect to the broker socket"
+    return f"sandbox GET /version failed: {text.strip()[:160]}"
+
+
+def check_sandbox_broker(
+    context: str,
+    *,
+    call: Any = None,
+    broker_addr: Any = None,
+    broker_token: str = "",
+) -> PathCheck:
+    """Start a sandbox and perform one harmless GET /version through the broker.
+
+    This is the path T1/T2 scripts take. Verifying the mint and the socket file is not
+    enough: a capability-token mismatch or a broker that refuses the sandbox only shows
+    up when a script actually calls. A failure stops before any scenario is staged.
+    """
+    import asyncio
+    import json
+    import tempfile
+    from pathlib import Path
+
+    if call is None:
+
+        def real_call(spec):
+            from evolv.sandbox.runner import run_script
+
+            with tempfile.TemporaryDirectory() as td:
+                return asyncio.run(run_script(spec, Path(td)))
+
+        call = real_call
+
+    from evolv.sandbox.runner import SandboxSpec
+
+    addr = str(broker_addr if broker_addr is not None else (Path.home() / ".evolv" / "broker.sock"))
+    spec = SandboxSpec(
+        script=SANDBOX_GET,
+        broker_addr=addr if addr.startswith("unix://") else f"unix://{addr}",
+        broker_token=broker_token,
+        tool="preflight",
+        wall_clock_s=30,
+    )
+    try:
+        res = call(spec)
+    except Exception as exc:
+        return PathCheck(
+            "sandbox to broker", False, f"sandbox could not be started: {type(exc).__name__}"
+        )
+    if int(getattr(res, "exit_code", -1)) == 0:
+        try:
+            data = json.loads(getattr(res, "stdout", "") or "{}")
+        except ValueError:
+            data = {}
+        if isinstance(data, dict) and (data.get("major") or data.get("gitVersion")):
+            return PathCheck(
+                "sandbox to broker",
+                True,
+                "GET /version inside sandbox answered "
+                f"{data.get('gitVersion') or data.get('major')}",
+            )
+    return PathCheck("sandbox to broker", False, classify_sandbox_broker(res))
 
 
 def check_broker_path(

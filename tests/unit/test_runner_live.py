@@ -14,6 +14,13 @@ from evolv.eval.runner_live import (
     worst_case,
 )
 
+
+@pytest.fixture(autouse=True)
+def accept_override_date(monkeypatch):
+    """These tests are about plan shape, not the 90-day price check."""
+    monkeypatch.setattr("evolv.eval.pricing.is_stale_override", lambda *a, **k: False)
+
+
 CAPS = Caps(run_tokens=40_000, run_usd=0.05, session_tokens=200_000, session_usd=1.0)
 
 
@@ -29,6 +36,19 @@ def offline_endpoint(monkeypatch):
         "evolv.eval.llm_probe.probe",
         lambda base: SimpleNamespace(reachable=True, line=line),
     )
+    # Full preflight runs before staging; these tests exercise plan/confirmation only.
+    monkeypatch.setattr("evolv.eval.preflight.check_identity", lambda c: [])
+    monkeypatch.setattr(
+        "evolv.eval.preflight.check_tls",
+        lambda c: SimpleNamespace(ok=True, name="api server tls", detail="stub"),
+    )
+    monkeypatch.setattr("evolv.eval.preflight.check_lab", lambda c: [])
+    monkeypatch.setattr("evolv.eval.preflight.check_broker_path", lambda c: [])
+    monkeypatch.setattr(
+        "evolv.eval.preflight.check_sandbox_broker",
+        lambda c: SimpleNamespace(ok=True, name="sandbox to broker", detail="stub"),
+    )
+    monkeypatch.setattr("evolv.eval.preflight.check_fingerprint", lambda *a, **k: "ok")
 
 
 @pytest.fixture(autouse=True)

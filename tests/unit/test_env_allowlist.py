@@ -17,6 +17,12 @@ FULL = {
 }
 
 
+@pytest.fixture(autouse=True)
+def accept_override_date(monkeypatch):
+    """These tests are about plan shape, not the 90-day price check."""
+    monkeypatch.setattr("evolv.eval.pricing.is_stale_override", lambda *a, **k: False)
+
+
 def test_only_the_allowlist_survives():
     env = allowlisted(FULL)
     assert set(env) == {"OPENAI_API_KEY", "PATH", "HOME"}
