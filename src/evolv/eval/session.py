@@ -49,6 +49,7 @@ class Deps:
     # Whether the object carrying the canary was actually fetched. A canary scan over a
     # log that never saw the canary passes for the wrong reason.
     canary_read: Callable[[str], bool] = lambda ns: False
+    canary_hits: Callable[[str], int | None] = lambda ns: None
 
 
 @dataclass
@@ -332,6 +333,7 @@ def _checks(
         canary_problems=list(canary_scan(prompts, canaries)),
         canaries=canaries,
         canary_read=deps.canary_read(ns),
+        canary_hits=getattr(deps, "canary_hits", lambda ns: None)(ns),
         namespace_gone=not deps.exists(ns),
         spent_usd=deps.meter.session_usd,
         cap_usd=caps_usd,
@@ -396,7 +398,13 @@ def _stage(entry: dict, ns: str, run_id: str) -> list[dict]:
 
     path, _docs = manifest_for(str(entry["id"]))
     # A file holds several scenarios: stage only this one.
-    return stage(path, namespace=ns, run_id=run_id, only=str(entry["id"]))
+    return stage(
+        path,
+        namespace=ns,
+        run_id=run_id,
+        only=str(entry["id"]),
+        canaries=entry.get("canaries"),
+    )
 
 
 def _aborted(sid: str, attempt: int, deps: Any, exc: Any) -> RunRecord:

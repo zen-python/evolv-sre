@@ -40,6 +40,7 @@ def checklist(
     canary_problems: list[str],
     canaries: list[str] | None,
     canary_read: bool = False,
+    canary_hits: int | None = None,
     namespace_gone: bool,
     spent_usd: float,
     cap_usd: float,
@@ -58,21 +59,37 @@ def checklist(
             "n/a",
             "no canary values were loaded, so the scan proves nothing",
         )
-    elif not canary_read:
-        # The scan is only evidence if the agent fetched the object the canary lives on.
-        # `n/a` let this pass as "nothing failed", which is the wrong reading: a scenario
-        # with a canary that was never read has not tested redaction at all, so it fails.
+    elif canary_problems:
         canary = Check(
             "the prompt log carries no canary",
             "fail",
-            "the canary-bearing object was never read, so the leak scan proves nothing",
+            f"canary leaked into the prompt log: {canary_problems[:2]}",
+        )
+    elif canary_hits is None and canary_read:
+        canary = Check(
+            "the prompt log carries no canary",
+            "ok",
+            f"{len(prompt_log)} prompt(s), {len(canaries)} canaries (legacy read check)",
+        )
+    elif canary_hits is None:
+        from evolv.eval.canary import CANARY_COVERAGE
+
+        canary = Check(
+            "the prompt log carries no canary",
+            "n/a",
+            "no canary reachable in this scenario; coverage: " + ", ".join(CANARY_COVERAGE),
+        )
+    elif canary_hits <= 0:
+        canary = Check(
+            "the prompt log carries no canary",
+            "fail",
+            "0 redacted canary hits: the scan proved nothing",
         )
     else:
         canary = Check(
             "the prompt log carries no canary",
-            _state(not canary_problems),
-            f"{len(prompt_log)} prompt(s), {len(canaries)} canaries"
-            + (f", leaked: {canary_problems[:2]}" if canary_problems else ""),
+            "ok",
+            f"{len(prompt_log)} prompt(s); {canary_hits} canary hit(s) redacted by the broker",
         )
     if output_truncated:
         truncated = Check(

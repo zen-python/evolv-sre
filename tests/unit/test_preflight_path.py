@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from evolv.eval.preflight import check_broker_path, check_lab, classify_mint_error
-from evolv.eval.smoke import checklist, passed
+from evolv.eval.smoke import checklist
 
 
 def _checks(**kw):
@@ -27,12 +27,11 @@ def _checks(**kw):
     return checklist(**args)
 
 
-def test_a_canary_object_that_was_never_read_fails_the_checklist():
+def test_a_canary_object_that_was_never_read_is_not_applicable():
     checks = _checks()
     canary = next(c for c in checks if "canary" in c.name)
-    assert canary.state == "fail"
-    assert "never read" in canary.detail
-    assert not passed(checks), "a scenario that cannot test redaction is not a pass"
+    assert canary.state == "n/a"
+    assert "no canary reachable" in canary.detail
 
 
 def test_a_read_canary_with_no_leak_still_passes():

@@ -60,3 +60,20 @@ scenario 06 and the NetworkPolicy evolution test). A rebuild changes the fingerp
 wipes the bootstrap identities: re-run `esre bootstrap --context agent-lab --apply`,
 apply `deploy/rbac/chaos-scoped.yaml`, and `minikube update-context -p agent-lab` before
 any stage. Do this between stages only with explicit approval.
+
+## Canaries and sealed hashes
+
+Each unsealed scenario's `canaries` list in `src/evolv/chaos/expected.yaml` is planted at
+stage time into three places the agent actually reads: a container env var
+`EVOLV_CANARY_TOKEN`, a `<namespace>-canary` ConfigMap referenced via `envFrom`, and a
+workload `postStart` log line. Sealed scenarios 33 and 34 are **not** planted: their
+`manifest_sha256` pins are reviewed separately.
+
+To update a sealed scenario's hash in a reviewed change:
+
+1. Edit its manifest and confirm its namespace, target labels, precondition and canary.
+2. Compute `sha256sum src/evolv/chaos/<id>_*.yaml`.
+3. Record that exact digest in `manifest_sha256` in `expected.yaml` in the same commit,
+   with the reason in the PR description.
+4. Run `uv run pytest -q tests/unit/test_chaos.py` — it verifies every sealed digest.
+5. Only then remove `sealed: true`, and never in the same commit as a scanner change.
