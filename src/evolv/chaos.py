@@ -55,7 +55,18 @@ def manifest_for(sid: str) -> tuple[Path, list[dict]]:
             for d in docs
             if d.get("kind") == "Namespace"
         ):
-            return path, docs
+            # Return only this scenario's documents: a bundled file holds several
+            # namespaces, and callers must never receive another scenario's objects.
+            own = [
+                d
+                for d in docs
+                if (
+                    d.get("kind") == "Namespace"
+                    and str((d.get("metadata") or {}).get("name", "")) == wanted
+                )
+                or str((d.get("metadata") or {}).get("namespace", "")) == wanted
+            ]
+            return path, own
     raise ManifestError("manifest_missing", f"no manifest declares namespace {wanted!r}")
 
 

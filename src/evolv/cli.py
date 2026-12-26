@@ -288,7 +288,11 @@ def _observe_only(context: str, sid: str) -> None:
     )
     typer.echo("model calls   none")
     manifests = stage(
-        Path(manifest), namespace=namespace, run_id=run_id, canaries=entry.get("canaries")
+        Path(manifest),
+        namespace=namespace,
+        run_id=run_id,
+        only=sid,
+        canaries=entry.get("canaries"),
     )
     watcher.observe(context, namespace, run_id, manifests)
     typer.echo("cleaned up")

@@ -61,6 +61,17 @@ def stage(
     if not namespace.startswith("agent-chaos-"):
         raise UnsafeManifest(f"run namespaces must start with agent-chaos- (got {namespace!r})")
     docs = documents(path)
+    declared = {
+        str((d.get("metadata") or {}).get("name", ""))
+        for d in docs
+        if d.get("kind") == "Namespace"
+        and str((d.get("metadata") or {}).get("name", "")).startswith("agent-chaos-")
+    }
+    if len(declared) > 1 and only is None:
+        raise UnsafeManifest(
+            f"{path.name} declares {len(declared)} agent-chaos-* namespaces; "
+            "only=<scenario id> is mandatory to avoid staging the whole bundle"
+        )
     if only is not None:
         wanted = f"agent-chaos-{only.lower()}"
         docs = [
