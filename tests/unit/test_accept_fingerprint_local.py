@@ -21,10 +21,10 @@ def test_accept_fingerprint_is_pure_local(monkeypatch, tmp_path):
 
     result = CliRunner().invoke(
         cli.app,
-        ["live", "--accept-fingerprint", "d3d123e6749457d3", "--confirm", "agent-lab"],
+        ["live", "--accept-fingerprint", "observed-fp", "--confirm", "agent-lab"],
     )
     assert result.exit_code == 0, result.output
-    assert (tmp_path / "fingerprint").read_text().strip() == "d3d123e6749457d3"
+    assert (tmp_path / "fingerprint").read_text().strip() == "observed-fp"
     config.reset_settings()
 
 
@@ -33,7 +33,7 @@ def test_accept_fingerprint_requires_typed_confirmation(monkeypatch, tmp_path):
     from evolv import config
 
     config.reset_settings()
-    result = CliRunner().invoke(cli.app, ["live", "--accept-fingerprint", "d3d123e6749457d3"])
+    result = CliRunner().invoke(cli.app, ["live", "--accept-fingerprint", "observed-fp"])
     assert result.exit_code != 0
     assert not (tmp_path / "fingerprint").exists(), "a refusal must not write the pin"
     config.reset_settings()
