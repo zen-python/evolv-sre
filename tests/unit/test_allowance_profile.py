@@ -65,3 +65,26 @@ def test_the_rca_fix_arm_changes_only_those_two_kinds():
 
 def test_the_arm_is_accepted_by_the_cap_parser():
     assert parse_caps("allowance_profile=rca-fix-8192").allowance_profile == "rca-fix-8192"
+
+
+def test_the_plan_intake_headroom_arm_changes_only_four_kinds():
+    from evolv.graph.limits import BY_KIND, for_kind
+
+    want = {
+        "plan": ("low", 4096),
+        "intake": ("low", 2048),
+        "rca": ("low", 8192),
+        "fix": ("medium", 8192),
+    }
+    for key, (effort, allowance) in want.items():
+        got = for_kind(key, "plan-intake-headroom")
+        assert (got.reasoning_effort, got.max_completion_tokens) == (effort, allowance)
+    for key in ("script", "correction", "*"):
+        assert for_kind(key, "plan-intake-headroom") is BY_KIND[key]
+    for key, limit in BY_KIND.items():
+        assert for_kind(key) is limit
+
+
+def test_the_plan_intake_headroom_arm_is_accepted_by_the_cap_parser():
+    caps = parse_caps("allowance_profile=plan-intake-headroom")
+    assert caps.allowance_profile == "plan-intake-headroom"
