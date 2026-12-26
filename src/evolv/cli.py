@@ -258,7 +258,7 @@ def _observe_only(context: str, sid: str) -> None:
     import time
     from pathlib import Path
 
-    from evolv.chaos import CHAOS_DIR
+    from evolv.chaos import ManifestError, manifest_for
     from evolv.chaos import expected as ground_truth
     from evolv.eval import observe_only as watcher
     from evolv.eval.session import Deps
@@ -269,10 +269,11 @@ def _observe_only(context: str, sid: str) -> None:
     if entry is None:
         typer.echo(f"no such scenario: {sid}", err=True)
         raise typer.Exit(EXIT_ERROR)
-    manifest = next((p for p in CHAOS_DIR.glob(f"{sid}_*.yaml")), None)
-    if manifest is None:
-        typer.echo(f"scenario {sid} has no manifest", err=True)
-        raise typer.Exit(EXIT_ERROR)
+    try:
+        manifest, _docs = manifest_for(sid)
+    except ManifestError as exc:
+        typer.echo(f"refused ({exc.code}): {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from exc
     run_id = f"observe-{sid}-{int(time.time() * 1000)}"
     namespace = f"agent-chaos-{sid}-obs{int(time.time() * 1000) % 100000}"
     typer.echo(f"context       {context}")

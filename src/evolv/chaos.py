@@ -24,6 +24,41 @@ def scenarios() -> list[Path]:
     return sorted(p for p in CHAOS_DIR.glob("*.yaml") if p.name != EXPECTED_FILE)
 
 
+class ManifestError(RuntimeError):
+    """A scenario id could not be staged, with a name for the reason."""
+
+    def __init__(self, code: str, detail: str) -> None:
+        self.code = code
+        super().__init__(detail)
+
+
+def manifest_for(sid: str) -> tuple[Path, list[dict]]:
+    """The manifest file and documents for one scenario id.
+
+    Scenario manifests are bundled: `05_service_netpol_config_readiness.yaml` holds
+    scenarios 05 through 12, including 08. The file is found by the namespace declared
+    in `expected.yaml`, never by a filename prefix — a per-scenario filename assumption
+    is why `--observe-only --scenario 08` reported "no manifest".
+    """
+    from evolv.eval.stage import documents
+
+    entry = next((e for e in expected() if str(e["id"]) == str(sid)), None)
+    if entry is None:
+        raise ManifestError("unknown_scenario", f"no expected.yaml entry for scenario {sid!r}")
+    if entry.get("sealed"):
+        raise ManifestError("sealed_scenario", f"scenario {sid} is sealed and must not be staged")
+    wanted = str(entry.get("namespace", ""))
+    for path in scenarios():
+        docs = documents(path)
+        if any(
+            str((d.get("metadata") or {}).get("name", "")) == wanted
+            for d in docs
+            if d.get("kind") == "Namespace"
+        ):
+            return path, docs
+    raise ManifestError("manifest_missing", f"no manifest declares namespace {wanted!r}")
+
+
 def expected() -> list[dict]:
     """Ground truth per scenario, in `id` order (empty when none is shipped)."""
     import yaml

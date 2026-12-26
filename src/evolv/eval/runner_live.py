@@ -199,6 +199,14 @@ def make_plan(
         if model in OVERRIDES
         else "genai-prices only"
     )
+    from evolv.chaos import ManifestError, manifest_for
+
+    for sid in scenarios:
+        try:
+            manifest_for(str(sid))
+        except ManifestError as exc:
+            raise Refused(f"{exc.code}: {exc}") from exc
+
     naming = Naming(seed=seed, attempt=1)
     namespaces = [naming.namespace(s) for s in scenarios]
     if exists is not None:
