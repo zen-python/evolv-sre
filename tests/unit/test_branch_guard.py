@@ -25,4 +25,4 @@ def test_commits_on_feature_branches_are_allowed(branch):
 def test_the_pre_commit_config_runs_the_guard():
     text = (REPO / ".pre-commit-config.yaml").read_text()
     assert "protect_branch.py" in text
-    assert "stages: [commit]" in text or "- commit" in text
+    assert "stages: [pre-commit]" in text
