@@ -98,6 +98,11 @@ def classify_mint_error(exc: BaseException) -> str:
             "the mint cannot reach the API server: the kubeconfig server URL is stale "
             "after a rebuild, the cluster is down, or a proxy is set"
         )
+    if "404" in text:
+        return (
+            "namespace/serviceaccount evolv/evolv-sa is missing on this cluster: "
+            "run `esre bootstrap --apply` (a rebuilt cluster starts empty)"
+        )
     if "403" in text:
         return (
             "the mint identity may not create serviceaccounts/token in namespace evolv: "
