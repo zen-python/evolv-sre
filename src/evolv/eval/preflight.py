@@ -376,8 +376,17 @@ def check_lab(context: str, *, version: Any = None) -> list[PathCheck]:
 
     read_version = version or real_version
     checks = [PathCheck("kubernetes", True, str(read_version()))]
-    for name, present in sorted(cluster_features(context).items()):
+    features = cluster_features(context)
+    for name, present in sorted(features.items()):
         checks.append(PathCheck(f"addon {name}", True, "yes" if present else "no"))
+    if not features.get("metrics_server", False):
+        checks.append(
+            PathCheck(
+                "metrics-server note",
+                True,
+                "addon metrics_server=no: scenario 12 needs it and is refused by the harness",
+            )
+        )
     return checks
 
 

@@ -402,6 +402,14 @@ def live(
             check_sandbox_broker(lab),
         ]
         for path_check in path_checks:
+            # A standalone preflight has no broker socket: the sandbox GET belongs to
+            # `esre live` before staging, so it is n/a here rather than a false failure.
+            if path_check.name == "sandbox to broker" and not path_check.ok:
+                typer.echo(
+                    "  [n/a ] sandbox to broker: standalone preflight has no broker; "
+                    "the sandbox GET runs before staging in esre live"
+                )
+                continue
             mark = "ok  " if path_check.ok else "FAIL"
             typer.echo(f"  [{mark}] {path_check.name}: {path_check.detail}")
         raise typer.Exit(EXIT_OK)
