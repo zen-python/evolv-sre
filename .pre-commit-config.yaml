@@ -26,3 +26,14 @@ repos:
       - id: check-yaml
         args: [--allow-multiple-documents]
       - id: check-json
+
+  # Every change lands through a pull request: refuse commits on main and develop.
+  - repo: local
+    hooks:
+      - id: protect-branch
+        name: refuse commits directly on main or develop
+        entry: python3 scripts/protect_branch.py
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [commit]
