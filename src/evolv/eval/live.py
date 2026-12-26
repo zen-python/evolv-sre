@@ -100,7 +100,11 @@ def report(
 
     burned_ids = burned_ids or set()
     rows = summarise(records, expected)
-    lines = [f"commit {commit_of()}", "", "scenario  k/n   median steps  tokens   usd    notes"]
+    lines = [
+        f"commit {commit_of()}",
+        "",
+        "scenario  k/n   median steps  tokens   usd     usd_cap_basis  notes",
+    ]
     categories: dict[str, int] = {}
     for sid in sorted(rows):
         row = rows[sid]
@@ -122,7 +126,8 @@ def report(
             notes.append("BURNED")
         lines.append(
             f"{sid:<9} {row['passes']}/{row['attempts']}   {row['median_steps']:>12}  "
-            f"{row['tokens']:>6}  {row['usd']:>6.3f}  {' '.join(notes)}"
+            f"{row['tokens']:>6}  {row['usd']:>6.3f}  "
+            f"{row['usd_cap_basis']:>13.3f}  {' '.join(notes)}"
         )
     tally = ", ".join(f"{k}={v}" for k, v in sorted(categories.items()))
     lines += ["", f"failure categories: {tally}"]

@@ -198,7 +198,15 @@ class Meter(RuntimeMeter):
         rate = rate_for(self.model)
         usage = dict(getattr(self, "last_usage", None) or {})
         reasoning_tokens = reasoning_tokens or int(usage.get("reasoning_tokens") or 0)
+        from evolv.eval.pricing import cap_rate
+
         usd = cost_usd(self.model, prompt_tokens, completion_tokens, local=self.local) or 0.0
+        basis = cap_rate(self.model)
+        usd_basis = (
+            (prompt_tokens * basis.input_per_m + completion_tokens * basis.output_per_m) / 1_000_000
+            if basis is not None
+            else usd
+        )
         self.calls.append(
             {
                 "node": node,
@@ -208,6 +216,7 @@ class Meter(RuntimeMeter):
                 # The call's own price, at the rate named beside it: a record's usd is
                 # the sum of these, so a reader can recompute it instead of trusting it.
                 "usd": round(usd, 9),
+                "usd_cap_basis": round(usd_basis, 9),
                 "priced_with": rate.describe() if rate else "unpriced",
                 # What the provider reported, not what this code read out of it.
                 "usage": usage,
@@ -385,6 +394,7 @@ def _totals(meter: Any) -> dict:
         "completion_tokens": sum(int(c.get("completion_tokens") or 0) for c in meter.calls),
         "reasoning_tokens": sum(int(c.get("reasoning_tokens") or 0) for c in meter.calls),
         "priced_with": rate.describe() if rate else "unpriced",
+        "usd_cap_basis": sum(float(c.get("usd_cap_basis") or 0.0) for c in meter.calls),
     }
 
 
@@ -405,6 +415,7 @@ class RunRecord:
     category: str
     held_out: bool = False
     schema_version: int = SCHEMA_VERSION
+    usd_cap_basis: float = 0.0
     # What the run spent and what it was allowed, kept as numbers so a report does not
     # have to parse the category string to find out how far over it went.
     spent_usd: float = 0.0
@@ -600,6 +611,7 @@ def summarise(records: list[RunRecord], expected: dict[str, str]) -> dict:
                 "steps": [],
                 "tokens": 0,
                 "usd": 0.0,
+                "usd_cap_basis": 0.0,
                 "categories": [],
             },
         )
@@ -608,6 +620,7 @@ def summarise(records: list[RunRecord], expected: dict[str, str]) -> dict:
         row["steps"].append(r.steps)
         row["tokens"] += r.tokens
         row["usd"] = round(row["usd"] + r.usd, 6)
+        row["usd_cap_basis"] = round(row["usd_cap_basis"] + r.usd_cap_basis, 6)
         row["categories"].append(r.category)
     for row in out.values():
         row["pass_rate"] = round(row["passes"] / row["attempts"], 3) if row["attempts"] else 0.0
