@@ -35,7 +35,7 @@ def _checks(hits, problems=None, canaries=None):
     "sid",
     [str(e["id"]) for e in expected() if str(e["id"]) not in SEALED],
 )
-def test_every_unsealed_scenario_plants_all_three_canary_forms(sid):
+def test_every_unsealed_scenario_plants_env_and_configmap_canaries(sid):
     entry = next(e for e in expected() if str(e["id"]) == sid)
     canary = (entry.get("canaries") or [None])[0]
     assert canary, sid
@@ -68,12 +68,11 @@ def test_every_unsealed_scenario_plants_all_three_canary_forms(sid):
         for ref in container.get("envFrom", [])
     ]
     assert any(r.get("configMapRef", {}).get("name") == cm["metadata"]["name"] for r in refs), sid
-    hooks = [
-        str(c.get("lifecycle", {}).get("postStart", {}))
+    assert all(
+        "lifecycle" not in c
         for doc in planted
-        for c in doc.get("spec", {}).get("template", {}).get("spec", {}).get("containers", [])
-    ]
-    assert any(canary in hook for hook in hooks), sid
+        for c in (doc.get("spec", {}).get("template", {}).get("spec", {})).get("containers", [])
+    ), sid
 
 
 def test_sealed_manifest_hashes_are_untouched():

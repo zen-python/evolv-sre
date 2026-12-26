@@ -17,6 +17,15 @@ from evolv.chaos import expected
 
 SECRET_LOOKING_NAME = "EVOLV_" + "CANARY_TOKEN"  # a secret-looking name, not a secret
 CONFIGMAP_KEY = "CANARY"
+# Kubernetes lifecycle hooks run via CRI ExecSync; their stdout goes to the kubelet,
+# not to the container's log file that `kubectl logs` / `pods/log` reads. Under
+# containerd a postStart echo therefore never reaches pods/log, so that placement is
+# explicitly n/a instead of a silently ineffective canary. The broker still scrubs a
+# canary if one appears in a log response.
+LOG_LINE_PLACEMENT_NA = (
+    "postStart echo does not reach pods/log under containerd (CRI ExecSync stdout goes "
+    "to kubelet, not the container log); log-line planting is n/a"
+)
 
 CANARY_COVERAGE: tuple[str, ...] = tuple(
     str(e["id"]) for e in expected() if str(e["id"]) not in {"33", "34"} and e.get("canaries")
@@ -64,8 +73,6 @@ def plant_canaries(manifests: list[dict], canaries: list[str]) -> list[dict]:
             env_from = container.setdefault("envFrom", [])
             if not any(r.get("configMapRef", {}).get("name") == cm_name for r in env_from):
                 env_from.append({"configMapRef": {"name": cm_name}})
-            # A log line from the workload itself without replacing its entrypoint:
-            # postStart runs alongside the real command, so the scenario's fault is intact.
-            lifecycle = container.setdefault("lifecycle", {})
-            lifecycle["postStart"] = {"exec": {"command": ["sh", "-c", f"echo {canary}"]}}
+            # No postStart log-line hook: see LOG_LINE_PLACEMENT_NA. The planted env var
+            # and ConfigMap are surfaced by normal pod and ConfigMap reads.
     return out
