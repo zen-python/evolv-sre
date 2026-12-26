@@ -199,6 +199,12 @@ def parse_caps(text: str) -> Caps:
         name = name.strip()
         if not hasattr(caps, name):
             raise Refused(f"unknown cap {name!r}; known: {sorted(vars(caps))}")
+        if name == "max_output_tokens":
+            try:
+                caps.max_output_tokens = int(value)
+            except ValueError as exc:
+                raise Refused(f"cap {name} is not a number: {value!r}") from exc
+            continue
         current = getattr(caps, name)
         if isinstance(current, str):
             from evolv.graph.limits import PROFILE_KINDS, PROFILES

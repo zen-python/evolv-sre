@@ -121,7 +121,8 @@ class Caps:
     session_usd: float = 10.00
     # Every request states how much the model may write back. Without it the completion
     # is unbounded and the money caps cannot be enforced before the call.
-    max_output_tokens: int = 4096
+    # None means the per-kind table stands; a session may tighten it, never the default.
+    max_output_tokens: int | None = None
     # Which allowance table an A/B run uses. `per-kind` is the shipped default and is
     # unchanged by the flag: choosing the uniform profile is an explicit experiment.
     allowance_profile: str = "per-kind"
@@ -234,7 +235,13 @@ class Meter(RuntimeMeter):
         completion allowance. Pricing only the prompt let smoke A spend $0.0878 against a
         $0.05 cap, because nothing bounded what the model could write back.
         """
-        out = self.caps.max_output_tokens if max_output_tokens is None else max_output_tokens
+        # Runtime passes the kind's allowance; callers that omit it get the session cap
+        # or a bounded fallback, never None.
+        out = (
+            max_output_tokens
+            if max_output_tokens is not None
+            else (self.caps.max_output_tokens or 4096)
+        )
         worst_usd = cost_usd(self.model, prompt_tokens, out, local=self.local)
         if worst_usd is None:
             raise BudgetExceeded("unknown_price", self.run_usd, self.caps.run_usd)
