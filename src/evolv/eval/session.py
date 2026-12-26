@@ -41,7 +41,9 @@ class Deps:
     prompts: Callable[[], list[str]]
     record: Callable[[RunRecord], None]
     meter: Meter
-    precondition_timeout_s: float = 120.0
+    # Must exceed the longest `_at_least` persistence threshold (scenario 08: 130s)
+    # with room for polling: 130 + 110s margin = 240s, matching the fixture recorder.
+    precondition_timeout_s: float = 240.0
     verify_binding: Callable[[str], Any] = lambda ns: None
     # The last node the graph reached, kept here because a record built after an abort
     # has to say how far the run got. The runner writes it; the recorder reads it.
