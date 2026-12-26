@@ -339,6 +339,22 @@ def live(
     from evolv.eval.runner_live import confirm as require_confirmation
     from evolv.runtime import Runtime
 
+    if accept_fingerprint is not None:
+        # Pure-local: typed confirmation is required, and no credential, endpoint or
+        # cluster call is made. A later `esre live` still verifies the live fingerprint
+        # against this pin before staging.
+        from evolv.eval.preflight import check_fingerprint
+
+        lab = context or "agent-lab"
+        if confirm != lab:
+            typer.echo("refused: --accept-fingerprint requires --confirm <context>", err=True)
+            raise typer.Exit(EXIT_ERROR)
+        check_fingerprint(
+            accept_fingerprint, settings().home / "fingerprint", accept=accept_fingerprint
+        )
+        typer.echo(f"fingerprint accepted (local): {accept_fingerprint}")
+        raise typer.Exit(EXIT_OK)
+
     if probe_effort:
         # No cluster, no caps, no plan: this only asks the provider about its accounting.
         from evolv.eval import probe_effort as probe_mod
@@ -439,17 +455,8 @@ def live(
         from evolv.eval import preflight as pf
 
         pin = settings().home / "fingerprint"
-        if accept_fingerprint is not None:
-            if confirm != ctx:
-                typer.echo("refused: --accept-fingerprint requires --confirm <context>", err=True)
-                raise typer.Exit(EXIT_ERROR)
-            if accept_fingerprint != fp:
-                typer.echo(
-                    f"refused: --accept-fingerprint {accept_fingerprint} != live {fp}", err=True
-                )
-                raise typer.Exit(EXIT_ERROR)
         try:
-            pf.check_fingerprint(fp, pin, accept=accept_fingerprint)
+            pf.check_fingerprint(fp, pin)
         except pf.FingerprintChanged as exc:
             typer.echo(f"refused: {exc}", err=True)
             raise typer.Exit(EXIT_ERROR) from exc
