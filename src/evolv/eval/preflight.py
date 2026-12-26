@@ -73,6 +73,40 @@ def _can_i(run: Any, context: str, verb: str, resource: str, namespace: str) -> 
     return getattr(proc, "stdout", "").strip() == "yes"
 
 
+class FingerprintChanged(RuntimeError):
+    """The lab is not the one this home last accepted: a hard stop."""
+
+    def __init__(self, expected: str, current: str) -> None:
+        self.expected = expected
+        self.current = current
+        super().__init__(
+            f"fingerprint changed from {expected} to {current}: "
+            "pass --accept-fingerprint <new> with --confirm <context> to accept it"
+        )
+
+
+def check_fingerprint(current: str, path: Any, *, accept: str | None = None) -> str:
+    """Pin the cluster fingerprint; refuse a change unless explicitly accepted.
+
+    `--yes` never reaches here with authority to accept: only an explicit
+    `--accept-fingerprint <new>` that matches the live fingerprint updates the pin.
+    """
+    from pathlib import Path
+
+    path = Path(path)
+    stored = path.read_text().strip() if path.exists() else ""
+    if not stored:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(current + "\n")
+        return "recorded"
+    if stored == current:
+        return "ok"
+    if accept != current:
+        raise FingerprintChanged(stored, current)
+    path.write_text(current + "\n")
+    return "accepted"
+
+
 @dataclass
 class PathCheck:
     """One fact about the sandbox→broker→API-server path, with the cause in words."""

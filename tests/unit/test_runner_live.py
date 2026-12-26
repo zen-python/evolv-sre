@@ -36,6 +36,15 @@ def offline_endpoint(monkeypatch):
         "evolv.eval.llm_probe.probe",
         lambda base: SimpleNamespace(reachable=True, line=line),
     )
+    # Full preflight runs before staging; these tests exercise plan/confirmation only.
+    monkeypatch.setattr("evolv.eval.preflight.check_identity", lambda c: [])
+    monkeypatch.setattr(
+        "evolv.eval.preflight.check_tls",
+        lambda c: SimpleNamespace(ok=True, name="api server tls", detail="stub"),
+    )
+    monkeypatch.setattr("evolv.eval.preflight.check_lab", lambda c: [])
+    monkeypatch.setattr("evolv.eval.preflight.check_broker_path", lambda c: [])
+    monkeypatch.setattr("evolv.eval.preflight.check_fingerprint", lambda *a, **k: "ok")
 
 
 @pytest.fixture(autouse=True)
