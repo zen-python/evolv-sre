@@ -62,3 +62,22 @@ def test_the_plan_prints_both_sources_and_refuses_a_stale_override(monkeypatch):
         plan()
     line = next(i for i in plan(accept_stale_price=True).lines() if i.startswith("price source"))
     assert "genai-prices" in line and "operator invoice" in line
+
+
+def test_caps_use_the_higher_rate_when_sources_diverge(monkeypatch):
+    monkeypatch.setitem(pricing.OVERRIDES, "model-x", (0.10, 0.50, "operator invoice"))
+    monkeypatch.setattr(
+        pricing, "library_rate_for", lambda m: pricing.Rate(0.10, 1.00, "genai-prices")
+    )
+    cap = pricing.cap_rate("model-x")
+    assert cap is not None and (cap.input_per_m, cap.output_per_m) == (0.10, 1.00)
+    assert "higher rate" in pricing.divergence_warning("model-x")
+
+
+def test_no_divergence_uses_the_override_rate(monkeypatch):
+    monkeypatch.setitem(pricing.OVERRIDES, "model-x", (0.10, 0.50, "operator invoice"))
+    monkeypatch.setattr(
+        pricing, "library_rate_for", lambda m: pricing.Rate(0.10, 0.55, "genai-prices")
+    )
+    cap = pricing.cap_rate("model-x")
+    assert cap is not None and (cap.input_per_m, cap.output_per_m) == (0.10, 0.50)

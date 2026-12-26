@@ -391,19 +391,12 @@ def _stage(entry: dict, ns: str, run_id: str) -> list[dict]:
     The file is found by the namespace the scenario declares, so `expected.yaml` stays
     the single source of truth for which file belongs to which id.
     """
-    from evolv.chaos import scenarios
-    from evolv.eval.stage import documents, stage
+    from evolv.chaos import manifest_for
+    from evolv.eval.stage import stage
 
-    wanted = str(entry.get("namespace", ""))
-    for path in scenarios():
-        if any(
-            str((d.get("metadata") or {}).get("name", "")) == wanted
-            for d in documents(path)
-            if d.get("kind") == "Namespace"
-        ):
-            # A file holds several scenarios: stage only this one.
-            return stage(path, namespace=ns, run_id=run_id, only=str(entry["id"]))
-    raise RuntimeError(f"no scenario file declares namespace {wanted!r}")
+    path, _docs = manifest_for(str(entry["id"]))
+    # A file holds several scenarios: stage only this one.
+    return stage(path, namespace=ns, run_id=run_id, only=str(entry["id"]))
 
 
 def _aborted(sid: str, attempt: int, deps: Any, exc: Any) -> RunRecord:

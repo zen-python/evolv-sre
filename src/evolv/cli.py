@@ -258,7 +258,7 @@ def _observe_only(context: str, sid: str) -> None:
     import time
     from pathlib import Path
 
-    from evolv.chaos import CHAOS_DIR
+    from evolv.chaos import ManifestError, manifest_for
     from evolv.chaos import expected as ground_truth
     from evolv.eval import observe_only as watcher
     from evolv.eval.session import Deps
@@ -269,10 +269,11 @@ def _observe_only(context: str, sid: str) -> None:
     if entry is None:
         typer.echo(f"no such scenario: {sid}", err=True)
         raise typer.Exit(EXIT_ERROR)
-    manifest = next((p for p in CHAOS_DIR.glob(f"{sid}_*.yaml")), None)
-    if manifest is None:
-        typer.echo(f"scenario {sid} has no manifest", err=True)
-        raise typer.Exit(EXIT_ERROR)
+    try:
+        manifest, _docs = manifest_for(sid)
+    except ManifestError as exc:
+        typer.echo(f"refused ({exc.code}): {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from exc
     run_id = f"observe-{sid}-{int(time.time() * 1000)}"
     namespace = f"agent-chaos-{sid}-obs{int(time.time() * 1000) % 100000}"
     typer.echo(f"context       {context}")
@@ -338,6 +339,22 @@ def live(
     from evolv.eval.runner_live import confirm as require_confirmation
     from evolv.runtime import Runtime
 
+    if accept_fingerprint is not None:
+        # Pure-local: typed confirmation is required, and no credential, endpoint or
+        # cluster call is made. A later `esre live` still verifies the live fingerprint
+        # against this pin before staging.
+        from evolv.eval.preflight import check_fingerprint
+
+        lab = context or "agent-lab"
+        if confirm != lab:
+            typer.echo("refused: --accept-fingerprint requires --confirm <context>", err=True)
+            raise typer.Exit(EXIT_ERROR)
+        check_fingerprint(
+            accept_fingerprint, settings().home / "fingerprint", accept=accept_fingerprint
+        )
+        typer.echo(f"fingerprint accepted (local): {accept_fingerprint}")
+        raise typer.Exit(EXIT_OK)
+
     if probe_effort:
         # No cluster, no caps, no plan: this only asks the provider about its accounting.
         from evolv.eval import probe_effort as probe_mod
@@ -401,6 +418,14 @@ def live(
             check_sandbox_broker(lab),
         ]
         for path_check in path_checks:
+            # A standalone preflight has no broker socket: the sandbox GET belongs to
+            # `esre live` before staging, so it is n/a here rather than a false failure.
+            if path_check.name == "sandbox to broker" and not path_check.ok:
+                typer.echo(
+                    "  [n/a ] sandbox to broker: standalone preflight has no broker; "
+                    "the sandbox GET runs before staging in esre live"
+                )
+                continue
             mark = "ok  " if path_check.ok else "FAIL"
             typer.echo(f"  [{mark}] {path_check.name}: {path_check.detail}")
         raise typer.Exit(EXIT_OK)
@@ -430,17 +455,8 @@ def live(
         from evolv.eval import preflight as pf
 
         pin = settings().home / "fingerprint"
-        if accept_fingerprint is not None:
-            if confirm != ctx:
-                typer.echo("refused: --accept-fingerprint requires --confirm <context>", err=True)
-                raise typer.Exit(EXIT_ERROR)
-            if accept_fingerprint != fp:
-                typer.echo(
-                    f"refused: --accept-fingerprint {accept_fingerprint} != live {fp}", err=True
-                )
-                raise typer.Exit(EXIT_ERROR)
         try:
-            pf.check_fingerprint(fp, pin, accept=accept_fingerprint)
+            pf.check_fingerprint(fp, pin)
         except pf.FingerprintChanged as exc:
             typer.echo(f"refused: {exc}", err=True)
             raise typer.Exit(EXIT_ERROR) from exc
